@@ -1,0 +1,253 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile, age gate status, language, subscription tier, role, moderation status, risk score, and daily quotas.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 160 },
+        "dob": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "is18Plus": { "type": "boolean" },
+        "languagePref": { "type": "string", "enum": ["hinglish", "hindi", "bengali", "english"] },
+        "planTier": { "type": "string", "enum": ["free", "trial", "weekly", "plus", "vip"] },
+        "trialUsed": { "type": "boolean" },
+        "dailyMsgCount": { "type": "number" },
+        "dailyCallSeconds": { "type": "number" },
+        "coinBalance": { "type": "number" },
+        "themePref": { "type": "string", "enum": ["dark", "light"] },
+        "quietHoursStart": { "type": "number" },
+        "quietHoursEnd": { "type": "number" },
+        "role": { "type": "string", "enum": ["user", "super_admin"] },
+        "accountStatus": { "type": "string", "enum": ["active", "blocked", "deleted"] },
+        "blockReason": { "type": "string", "maxLength": 240 },
+        "riskScore": { "type": "number" },
+        "flagCount": { "type": "number" },
+        "totalSpentInr": { "type": "number" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "chatCloudSyncEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "name",
+        "dob",
+        "is18Plus",
+        "languagePref",
+        "planTier",
+        "trialUsed",
+        "dailyMsgCount",
+        "dailyCallSeconds",
+        "coinBalance",
+        "themePref",
+        "quietHoursStart",
+        "quietHoursEnd",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CompanionState": {
+      "title": "CompanionState",
+      "description": "Live AI companion presence, mood, bond progression, sulking state, and 18+ mode flag.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "personaName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "aiStatus": { "type": "string", "enum": ["online", "offline", "typing"] },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "aiMood": { "type": "string", "enum": ["happy", "affectionate", "playful", "curious", "sulky", "missing_you"] },
+        "bondPoints": { "type": "number" },
+        "bondLevel": { "type": "string", "enum": ["Acquaintance", "Bestie", "Crush", "Soulmate"] },
+        "lastGiftAt": { "type": "string", "format": "date-time" },
+        "lastUserMsgAt": { "type": "string", "format": "date-time" },
+        "sulkingApologyCount": { "type": "number" },
+        "proactiveSentToday": { "type": "number" },
+        "lastProactiveAt": { "type": "string", "format": "date-time" },
+        "spicyModeEnabled": { "type": "boolean" },
+        "totalMessages": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "personaName",
+        "aiStatus",
+        "lastSeenAt",
+        "aiMood",
+        "bondPoints",
+        "bondLevel",
+        "sulkingApologyCount",
+        "proactiveSentToday",
+        "spicyModeEnabled",
+        "totalMessages",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual chat bubble message stored when cloud sync or safety moderation mirror is active.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sender": { "type": "string", "enum": ["user", "ai"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "isVoiceNote": { "type": "boolean" },
+        "audioDurationSec": { "type": "number" },
+        "giftId": { "type": "string", "maxLength": 64 },
+        "replyToText": { "type": "string", "maxLength": 200 },
+        "replyToSender": { "type": "string", "enum": ["user", "ai"] },
+        "reactionUser": { "type": "string", "maxLength": 16 },
+        "reactionAi": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["sent", "seen"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "sender", "text", "status", "createdAt"]
+    },
+    "MemoryItem": {
+      "title": "MemoryItem",
+      "description": "Long-term core memory fact, gift keepsake, or emotional milestone remembered by the companion.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["fact", "gift", "emotion"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "importanceScore": { "type": "number" },
+        "giftId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "type", "summary", "importanceScore", "createdAt"]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "Immutable billing ledger record for subscriptions, gifts, and coin packs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "provider": { "type": "string", "enum": ["revenuecat", "cashfree", "razorpay"] },
+        "type": { "type": "string", "enum": ["subscription", "gift", "coins"] },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "amountInr": { "type": "number" },
+        "status": { "type": "string", "enum": ["completed", "pending", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "provider", "type", "itemId", "amountInr", "status", "createdAt"]
+    },
+    "SafetyReport": {
+      "title": "SafetyReport",
+      "description": "One-tap user safety report logged against a specific message.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "messageText": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "reason": { "type": "string", "enum": ["inappropriate", "harassment", "unsafe", "other"] },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "messageId", "messageText", "reason", "createdAt"]
+    },
+    "SafetyFlag": {
+      "title": "SafetyFlag",
+      "description": "Automated creepy-behavior or hard guardrail safety incident for Super Admin moderation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "category": { "type": "string", "enum": ["minor_safety", "self_harm", "illegal_violence", "creepy_harassment", "stalking_doxxing", "spam_abuse"] },
+        "riskDelta": { "type": "number" },
+        "excerpt": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "userName", "severity", "category", "riskDelta", "excerpt", "resolved", "createdAt"]
+    },
+    "AdminSeat": {
+      "title": "AdminSeat",
+      "description": "Verified Super Admin RBAC marker document (first 3 registered users + bootstrap owner).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "seatNumber": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "seatNumber", "createdAt"]
+    },
+    "AppGlobalConfig": {
+      "title": "AppGlobalConfig",
+      "description": "Global application settings controlled by Super Admins (AI avatar image, persona name, auto-block policy, maintenance mode, and first-3 admin registry).",
+      "type": "object",
+      "properties": {
+        "personaName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "avatarUrl": { "type": "string", "minLength": 1, "maxLength": 260000 },
+        "maintenanceMode": { "type": "boolean" },
+        "autoBlockHighRisk": { "type": "boolean" },
+        "autoBlockThreshold": { "type": "number" },
+        "announcementBanner": { "type": "string", "maxLength": 240 },
+        "localFirstChatDefault": { "type": "boolean" },
+        "superAdminUids": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable Super Admin action and privacy-gated chat inspection audit log.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "action": { "type": "string", "enum": ["block_user", "unblock_user", "delete_user", "restore_user", "inspect_chat", "update_avatar", "update_plan", "resolve_flag", "update_config"] },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminName", "action", "reason", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile, subscription state, role, and moderation status (owner + Super Admin)."
+    },
+    "/companions/{uid}": {
+      "schema": { "$ref": "#/entities/CompanionState" },
+      "description": "Owner + Super Admin companion mood, presence, bond level, and away-message counters."
+    },
+    "/conversations/{uid}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Cloud-synced or moderation-flagged conversation messages (owner + Super Admin audit)."
+    },
+    "/memories/{uid}/items/{memId}": {
+      "schema": { "$ref": "#/entities/MemoryItem" },
+      "description": "Long-term memory vault items referenced during conversations and export/import."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "Append-only purchase and subscription transaction records (owner + Super Admin analytics)."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/SafetyReport" },
+      "description": "Append-only safety moderation reports (owner create/get + Super Admin triage)."
+    },
+    "/safetyFlags/{flagId}": {
+      "schema": { "$ref": "#/entities/SafetyFlag" },
+      "description": "Automated creepy-behavior & guardrail safety incidents for Super Admin review."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminSeat" },
+      "description": "Verified Super Admin RBAC marker documents (first 3 users + bootstrap owner)."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppGlobalConfig" },
+      "description": "Global companion avatar, safety settings, and first-3 Super Admin seat registry."
+    },
+    "/adminAudit/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable Super Admin moderation & privacy-gated chat inspection audit trail."
+    }
+  }
+}

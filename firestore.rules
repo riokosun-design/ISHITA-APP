@@ -1,0 +1,473 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'santonusafi171@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function parentUserExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isNotBlocked(uid) {
+      return isSuperAdmin()
+        || !parentUserExists(uid)
+        || !('accountStatus' in get(/databases/$(database)/documents/users/$(uid)).data)
+        || get(/databases/$(database)/documents/users/$(uid)).data.accountStatus != 'blocked';
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll([
+        'uid', 'name', 'dob', 'is18Plus', 'languagePref', 'planTier',
+        'trialUsed', 'dailyMsgCount', 'dailyCallSeconds', 'coinBalance',
+        'themePref', 'quietHoursStart', 'quietHoursEnd', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'name', 'email', 'dob', 'is18Plus', 'languagePref', 'planTier',
+        'trialUsed', 'dailyMsgCount', 'dailyCallSeconds', 'coinBalance',
+        'themePref', 'quietHoursStart', 'quietHoursEnd',
+        'role', 'accountStatus', 'blockReason', 'riskScore', 'flagCount',
+        'totalSpentInr', 'lastActiveAt', 'chatCloudSyncEnabled',
+        'createdAt', 'updatedAt'
+      ])
+      && data.uid is string && data.uid == uid && isValidId(data.uid)
+      && (isSuperAdmin() || data.uid == request.auth.uid)
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+      && (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160))
+      && data.dob is string && data.dob.size() >= 4 && data.dob.size() <= 20
+      && data.is18Plus is bool
+      && data.languagePref is string && data.languagePref in ['hinglish', 'hindi', 'bengali', 'english']
+      && data.planTier is string && data.planTier in ['free', 'trial', 'weekly', 'plus', 'vip']
+      && data.trialUsed is bool
+      && data.dailyMsgCount is number && data.dailyMsgCount >= 0 && data.dailyMsgCount <= 100000
+      && data.dailyCallSeconds is number && data.dailyCallSeconds >= 0 && data.dailyCallSeconds <= 86400
+      && data.coinBalance is number && data.coinBalance >= 0 && data.coinBalance <= 10000000
+      && data.themePref is string && data.themePref in ['dark', 'light']
+      && data.quietHoursStart is number && data.quietHoursStart >= 0 && data.quietHoursStart <= 23
+      && data.quietHoursEnd is number && data.quietHoursEnd >= 0 && data.quietHoursEnd <= 23
+      && (!('role' in data) || (data.role is string && data.role in ['user', 'super_admin']))
+      && (!('accountStatus' in data) || (data.accountStatus is string && data.accountStatus in ['active', 'blocked', 'deleted']))
+      && (!('blockReason' in data) || data.blockReason == null || (data.blockReason is string && data.blockReason.size() <= 240))
+      && (!('riskScore' in data) || (data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100))
+      && (!('flagCount' in data) || (data.flagCount is number && data.flagCount >= 0 && data.flagCount <= 1000))
+      && (!('totalSpentInr' in data) || (data.totalSpentInr is number && data.totalSpentInr >= 0 && data.totalSpentInr <= 10000000))
+      && (!('lastActiveAt' in data) || data.lastActiveAt == null || data.lastActiveAt is timestamp)
+      && (!('chatCloudSyncEnabled' in data) || data.chatCloudSyncEnabled is bool)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCompanionState(data, uid) {
+      return data.keys().hasAll([
+        'uid', 'personaName', 'aiStatus', 'lastSeenAt', 'aiMood',
+        'bondPoints', 'bondLevel', 'sulkingApologyCount', 'proactiveSentToday',
+        'spicyModeEnabled', 'totalMessages', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'personaName', 'aiStatus', 'lastSeenAt', 'aiMood',
+        'bondPoints', 'bondLevel', 'lastGiftAt', 'lastUserMsgAt',
+        'sulkingApologyCount', 'proactiveSentToday', 'lastProactiveAt',
+        'spicyModeEnabled', 'totalMessages', 'createdAt', 'updatedAt'
+      ])
+      && data.uid is string && data.uid == uid && isValidId(data.uid)
+      && (isSuperAdmin() || data.uid == request.auth.uid)
+      && data.personaName is string && data.personaName.size() >= 1 && data.personaName.size() <= 40
+      && data.aiStatus is string && data.aiStatus in ['online', 'offline', 'typing']
+      && data.lastSeenAt is timestamp
+      && data.aiMood is string && data.aiMood in ['happy', 'affectionate', 'playful', 'curious', 'sulky', 'missing_you']
+      && data.bondPoints is number && data.bondPoints >= 0 && data.bondPoints <= 100000
+      && data.bondLevel is string && data.bondLevel in ['Acquaintance', 'Bestie', 'Crush', 'Soulmate']
+      && (!('lastGiftAt' in data) || data.lastGiftAt == null || data.lastGiftAt is timestamp)
+      && (!('lastUserMsgAt' in data) || data.lastUserMsgAt == null || data.lastUserMsgAt is timestamp)
+      && (!('lastProactiveAt' in data) || data.lastProactiveAt == null || data.lastProactiveAt is timestamp)
+      && data.sulkingApologyCount is number && data.sulkingApologyCount >= 0 && data.sulkingApologyCount <= 20
+      && data.proactiveSentToday is number && data.proactiveSentToday >= 0 && data.proactiveSentToday <= 10
+      && data.spicyModeEnabled is bool
+      && data.totalMessages is number && data.totalMessages >= 0 && data.totalMessages <= 1000000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, uid) {
+      return data.keys().hasAll(['uid', 'sender', 'text', 'status', 'createdAt'])
+      && data.keys().hasOnly([
+        'uid', 'sender', 'text', 'isVoiceNote', 'audioDurationSec',
+        'giftId', 'replyToText', 'replyToSender', 'reactionUser', 'reactionAi', 'status', 'createdAt'
+      ])
+      && data.uid is string && data.uid == uid && data.uid == request.auth.uid && isValidId(data.uid)
+      && data.sender is string && data.sender in ['user', 'ai']
+      && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+      && (!('isVoiceNote' in data) || data.isVoiceNote is bool)
+      && (!('audioDurationSec' in data) || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 300))
+      && (!('giftId' in data) || data.giftId == null || (data.giftId is string && data.giftId.size() <= 64))
+      && (!('replyToText' in data) || data.replyToText == null || (data.replyToText is string && data.replyToText.size() <= 200))
+      && (!('replyToSender' in data) || data.replyToSender == null || (data.replyToSender is string && data.replyToSender in ['user', 'ai']))
+      && (!('reactionUser' in data) || data.reactionUser == null || (data.reactionUser is string && data.reactionUser.size() <= 16))
+      && (!('reactionAi' in data) || data.reactionAi == null || (data.reactionAi is string && data.reactionAi.size() <= 16))
+      && data.status is string && data.status in ['sent', 'seen']
+      && data.createdAt is timestamp;
+    }
+
+    function isValidMemoryItem(data, uid) {
+      return data.keys().hasAll(['uid', 'type', 'summary', 'importanceScore', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'type', 'summary', 'importanceScore', 'giftId', 'createdAt'])
+      && data.uid is string && data.uid == uid && data.uid == request.auth.uid && isValidId(data.uid)
+      && data.type is string && data.type in ['fact', 'gift', 'emotion']
+      && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+      && data.importanceScore is number && data.importanceScore >= 1 && data.importanceScore <= 10
+      && (!('giftId' in data) || data.giftId == null || (data.giftId is string && data.giftId.size() <= 64))
+      && data.createdAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['uid', 'provider', 'type', 'itemId', 'amountInr', 'status', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'provider', 'type', 'itemId', 'amountInr', 'status', 'createdAt'])
+      && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+      && data.provider is string && data.provider in ['revenuecat', 'cashfree', 'razorpay']
+      && data.type is string && data.type in ['subscription', 'gift', 'coins']
+      && data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 64
+      && data.amountInr is number && data.amountInr >= 0 && data.amountInr <= 100000
+      && data.status is string && data.status in ['completed', 'pending', 'failed']
+      && data.createdAt is timestamp;
+    }
+
+    function isValidSafetyReport(data) {
+      return data.keys().hasAll(['uid', 'messageId', 'messageText', 'reason', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'messageId', 'messageText', 'reason', 'details', 'createdAt'])
+      && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+      && data.messageId is string && data.messageId.size() >= 1 && data.messageId.size() <= 128
+      && data.messageText is string && data.messageText.size() >= 1 && data.messageText.size() <= 500
+      && data.reason is string && data.reason in ['inappropriate', 'harassment', 'unsafe', 'other']
+      && (!('details' in data) || (data.details is string && data.details.size() <= 400))
+      && data.createdAt is timestamp;
+    }
+
+    function isValidSafetyFlag(data) {
+      return data.keys().hasAll(['uid', 'userName', 'severity', 'category', 'riskDelta', 'excerpt', 'resolved', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'userName', 'severity', 'category', 'riskDelta', 'excerpt', 'resolved', 'createdAt'])
+      && data.uid is string && isValidId(data.uid)
+      && (isSuperAdmin() || data.uid == request.auth.uid)
+      && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+      && data.severity is string && data.severity in ['low', 'medium', 'high', 'critical']
+      && data.category is string && data.category in ['minor_safety', 'self_harm', 'illegal_violence', 'creepy_harassment', 'stalking_doxxing', 'spam_abuse']
+      && data.riskDelta is number && data.riskDelta >= 1 && data.riskDelta <= 100
+      && data.excerpt is string && data.excerpt.size() >= 1 && data.excerpt.size() <= 320
+      && data.resolved is bool
+      && data.createdAt is timestamp;
+    }
+
+    function isValidAdminSeat(data, uid) {
+      return data.keys().hasAll(['uid', 'seatNumber', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'email', 'seatNumber', 'createdAt'])
+      && data.uid is string && data.uid == uid && isValidId(data.uid)
+      && (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160))
+      && data.seatNumber is number && data.seatNumber >= 1 && data.seatNumber <= 100
+      && data.createdAt is timestamp;
+    }
+
+    function isValidCompanionConfig(data) {
+      return data.keys().hasAll(['personaName', 'avatarUrl', 'maintenanceMode', 'autoBlockHighRisk', 'autoBlockThreshold', 'announcementBanner', 'localFirstChatDefault', 'updatedAt'])
+      && data.keys().hasOnly(['personaName', 'avatarUrl', 'maintenanceMode', 'autoBlockHighRisk', 'autoBlockThreshold', 'announcementBanner', 'localFirstChatDefault', 'updatedAt'])
+      && data.personaName is string && data.personaName.size() >= 1 && data.personaName.size() <= 40
+      && data.avatarUrl is string && data.avatarUrl.size() >= 1 && data.avatarUrl.size() <= 260000
+      && data.maintenanceMode is bool
+      && data.autoBlockHighRisk is bool
+      && data.autoBlockThreshold is number && data.autoBlockThreshold >= 20 && data.autoBlockThreshold <= 100
+      && data.announcementBanner is string && data.announcementBanner.size() <= 240
+      && data.localFirstChatDefault is bool
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRegistry(data) {
+      return data.keys().hasAll(['superAdminUids', 'updatedAt'])
+      && data.keys().hasOnly(['superAdminUids', 'updatedAt'])
+      && data.superAdminUids is list
+      && data.superAdminUids.size() <= 3
+      && (data.superAdminUids.size() == 0 || data.superAdminUids[0] is string)
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['adminUid', 'adminName', 'action', 'reason', 'createdAt'])
+      && data.keys().hasOnly(['adminUid', 'adminName', 'action', 'targetUid', 'reason', 'createdAt'])
+      && data.adminUid is string && data.adminUid == request.auth.uid && isValidId(data.adminUid)
+      && data.adminName is string && data.adminName.size() >= 1 && data.adminName.size() <= 80
+      && data.action is string && data.action in ['block_user', 'unblock_user', 'delete_user', 'restore_user', 'inspect_chat', 'update_avatar', 'update_plan', 'resolve_flag', 'update_config']
+      && (!('targetUid' in data) || data.targetUid == null || (data.targetUid is string && data.targetUid.size() <= 128))
+      && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300
+      && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Private User Profiles (Owner + Super Admin; blocks self-assigned role/status escalation & risk tampering)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isOwner(uid)
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('role' in incoming()) || incoming().role == 'user' || isSuperAdmin())
+        && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+        && (!('riskScore' in incoming()) || incoming().riskScore == 0)
+        && (!('flagCount' in incoming()) || incoming().flagCount == 0);
+      allow update: if isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            isOwner(uid)
+            && (!('role' in incoming()) || !('role' in existing()) || incoming().role == existing().role)
+            && (!('accountStatus' in incoming()) || !('accountStatus' in existing()) || incoming().accountStatus == existing().accountStatus)
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'dob', 'is18Plus', 'languagePref', 'themePref', 'quietHoursStart', 'quietHoursEnd', 'chatCloudSyncEnabled', 'lastActiveAt', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['planTier', 'trialUsed', 'coinBalance', 'totalSpentInr', 'lastActiveAt', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['dailyMsgCount', 'dailyCallSeconds', 'lastActiveAt', 'updatedAt'])
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['riskScore', 'flagCount', 'lastActiveAt', 'updatedAt'])
+                && (!('riskScore' in existing()) || incoming().riskScore >= existing().riskScore)
+                && (!('flagCount' in existing()) || incoming().flagCount >= existing().flagCount)
+              )
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Companion Live State (Owner + Super Admin)
+    match /companions/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isOwner(uid)
+        && isValidId(uid)
+        && isValidCompanionState(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && parentUserExists(uid);
+      allow update: if isValidId(uid)
+        && isValidCompanionState(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && parentUserExists(uid)
+        && (
+          isSuperAdmin()
+          || (
+            isOwner(uid)
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['aiStatus', 'lastSeenAt', 'aiMood', 'bondPoints', 'bondLevel', 'lastUserMsgAt', 'sulkingApologyCount', 'totalMessages', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['aiStatus', 'lastSeenAt', 'aiMood', 'bondPoints', 'bondLevel', 'lastGiftAt', 'sulkingApologyCount', 'totalMessages', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['aiStatus', 'lastSeenAt', 'aiMood', 'proactiveSentToday', 'lastProactiveAt', 'totalMessages', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['spicyModeEnabled', 'personaName', 'updatedAt'])
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Conversation Messages (Owner + Super Admin privacy-gated inspection; blocked users cannot write)
+    match /conversations/{uid}/messages/{msgId} {
+      allow get: if isValidId(uid) && isValidId(msgId) && (isSuperAdmin() || (isOwner(uid) && parentUserExists(uid)));
+      allow list: if isSuperAdmin() || (isOwner(uid) && resource.data.uid == request.auth.uid && parentUserExists(uid));
+      allow create: if isOwner(uid)
+        && isValidId(uid)
+        && isValidId(msgId)
+        && isValidChatMessage(incoming(), uid)
+        && incoming().createdAt == request.time
+        && parentUserExists(uid)
+        && isNotBlocked(uid);
+      allow update: if isOwner(uid)
+        && isValidId(uid)
+        && isValidId(msgId)
+        && isValidChatMessage(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().sender == existing().sender
+        && incoming().text == existing().text
+        && incoming().createdAt == existing().createdAt
+        && parentUserExists(uid)
+        && isNotBlocked(uid)
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['reactionUser'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['reactionAi'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reactionAi'])
+        );
+      allow delete: if isOwner(uid)
+        && isValidId(uid)
+        && isValidId(msgId)
+        && parentUserExists(uid)
+        && isNotBlocked(uid)
+        && existing().sender == 'user';
+    }
+
+    // Long-Term Core Memories Subcollection
+    match /memories/{uid}/items/{memId} {
+      allow get: if isValidId(uid) && isValidId(memId) && (isSuperAdmin() || (isOwner(uid) && parentUserExists(uid)));
+      allow list: if isSuperAdmin() || (isOwner(uid) && resource.data.uid == request.auth.uid && parentUserExists(uid));
+      allow create: if isOwner(uid)
+        && isValidId(uid)
+        && isValidId(memId)
+        && isValidMemoryItem(incoming(), uid)
+        && incoming().createdAt == request.time
+        && parentUserExists(uid);
+      allow update: if false;
+      allow delete: if isOwner(uid) && isValidId(uid) && isValidId(memId) && parentUserExists(uid);
+    }
+
+    // Immutable Transactions Ledger (Owner + Super Admin Revenue Analytics)
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (isSuperAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+      allow list: if isSuperAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().createdAt == request.time
+        && parentUserExists(request.auth.uid);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Append-Only Safety Reports (Owner create/get + Super Admin moderation)
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (isSuperAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+      allow list: if isSuperAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidSafetyReport(incoming())
+        && incoming().createdAt == request.time
+        && parentUserExists(request.auth.uid);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Automated Creepy-User & Guardrail Safety Flags
+    match /safetyFlags/{flagId} {
+      allow get: if isValidId(flagId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(flagId)
+        && isValidSafetyFlag(incoming())
+        && incoming().resolved == false
+        && incoming().createdAt == request.time
+        && parentUserExists(request.auth.uid);
+      allow update: if isSuperAdmin()
+        && isValidId(flagId)
+        && isValidSafetyFlag(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['resolved']);
+      allow delete: if false;
+    }
+
+    // Super Admin RBAC Seats (Atomic first-3-users claim or Super Admin management)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(uid)
+        && isValidAdminSeat(incoming(), uid)
+        && incoming().createdAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            isOwner(uid)
+            && incoming().seatNumber <= 3
+            && existsAfter(/databases/$(database)/documents/appConfig/adminRegistry)
+            && getAfter(/databases/$(database)/documents/appConfig/adminRegistry).data.superAdminUids.size() <= 3
+            && uid in getAfter(/databases/$(database)/documents/appConfig/adminRegistry).data.superAdminUids
+            && (!exists(/databases/$(database)/documents/appConfig/adminRegistry)
+              || get(/databases/$(database)/documents/appConfig/adminRegistry).data.superAdminUids.size() < 3)
+          )
+        );
+      allow update: if false;
+      allow delete: if isSuperAdmin() && isValidId(uid);
+    }
+
+    // Global App Configuration (Companion Avatar + First-3 Admin Registry)
+    match /appConfig/companion {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isSuperAdmin()
+        && isValidCompanionConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /appConfig/adminRegistry {
+      allow get: if isVerifiedUser();
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidAdminRegistry(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().superAdminUids.size() == 1
+        && incoming().superAdminUids[0] == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidAdminRegistry(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            existing().superAdminUids.size() < 3
+            && incoming().superAdminUids.size() == existing().superAdminUids.size() + 1
+            && incoming().superAdminUids.hasAll(existing().superAdminUids)
+            && request.auth.uid in incoming().superAdminUids
+            && !(request.auth.uid in existing().superAdminUids)
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Immutable Super Admin Audit Trail
+    match /adminAudit/{logId} {
+      allow get: if isValidId(logId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidId(logId)
+        && isValidAdminAuditLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

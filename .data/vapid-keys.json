@@ -1,0 +1,11 @@
+{
+  "publicKey": "BK3Ljs9VXQom-gXjjpmg8VNz-IxE5LBc91s-k2jCddGFT14cyVNa4a10yETJsnn1E-xv8Ue4lDn_Rvsbu0bMkPg",
+  "privateJwk": {
+    "kty": "EC",
+    "x": "rcuOz1VdCib6BeOOmaDxU3P4jETksFz3Wz6TaMJ10YU",
+    "y": "T14cyVNa4a10yETJsnn1E-xv8Ue4lDn_Rvsbu0bMkPg",
+    "crv": "P-256",
+    "d": "bbw142-Lv_Y_os3N7JyW7kHzdAvYRsuFtrm_oeyNEcQ"
+  },
+  "subject": "mailto:hello@ishita.companion.app"
+}

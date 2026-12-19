@@ -1,0 +1,8 @@
+{
+  "name": "Tara — AI Companion",
+  "description": "Hyper-realistic Indian AI companion with natural Hinglish, Hindi, Bengali, and English conversations, live voice calls, memories, and virtual gifts.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
