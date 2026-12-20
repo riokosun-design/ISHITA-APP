@@ -249,8 +249,24 @@ function CompanionApp() {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState(0);
   const [customPhotos, setCustomPhotos] = useState<CompanionPhoto[]>([]);
-  const [splashTimerDone, setSplashTimerDone] = useState(false);
-  const [bootFinished, setBootFinished] = useState(false);
+  const [splashTimerDone, setSplashTimerDone] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('previewLoader') === '1') return false;
+      return window.sessionStorage.getItem('ishita_boot_done_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [bootFinished, setBootFinished] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('previewLoader') === '1') return false;
+      return window.sessionStorage.getItem('ishita_boot_done_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [giftsOpen, setGiftsOpen] = useState(false);
   const [plansOpen, setPlansOpen] = useState(false);
   const [plansInitialTab, setPlansInitialTab] = useState<'online' | 'offline'>('online');
@@ -346,21 +362,39 @@ function CompanionApp() {
     [galleryPhotos],
   );
 
-  // One-time smooth splash timer (never restarts once dismissed)
+  // One-time smooth splash timer (never restarts once dismissed in this session)
   useEffect(() => {
+    if (bootFinished) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('previewLoader') === '1') {
       return;
     }
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const timer = window.setTimeout(() => setSplashTimerDone(true), reduced ? 100 : 650);
-    return () => window.clearTimeout(timer);
-  }, []);
+    const timer = window.setTimeout(() => setSplashTimerDone(true), reduced ? 100 : 550);
+    // Hard ceiling so slow network auth on Android APK never traps or replays splash
+    const hardCapTimer = window.setTimeout(() => {
+      setBootFinished(true);
+      try {
+        window.sessionStorage.setItem('ishita_boot_done_v1', '1');
+      } catch {
+        // ignore storage errors
+      }
+    }, 1800);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(hardCapTimer);
+    };
+  }, [bootFinished]);
 
-  // Latch bootFinished strictly one-way so the app can NEVER jump back to the loading screen
+  // Latch bootFinished strictly one-way (memory + sessionStorage) so the app can NEVER show a 2nd loading screen
   useEffect(() => {
     if (authReady && splashTimerDone && !bootFinished) {
       setBootFinished(true);
+      try {
+        window.sessionStorage.setItem('ishita_boot_done_v1', '1');
+      } catch {
+        // ignore storage errors
+      }
     }
   }, [authReady, splashTimerDone, bootFinished]);
 
@@ -3008,7 +3042,7 @@ function CompanionApp() {
           ) : (
             <main className="flex-1 flex flex-col min-w-0 h-full">
               {/* Left-Anchored Messenger Top Header (56px, full persona name always readable) */}
-              <header className="relative h-14 shrink-0 px-2 sm:px-5 flex items-center justify-between gap-1.5 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#212121]">
+              <header className="relative min-h-[3.5rem] h-[calc(3.5rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] shrink-0 px-2 sm:px-5 flex items-center justify-between gap-1.5 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#212121]">
                 <div className="flex items-center gap-0.5 sm:gap-2 flex-1 min-w-0">
                   <button
                     type="button"

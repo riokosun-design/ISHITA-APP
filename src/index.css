@@ -12,9 +12,18 @@
   body,
   #root {
     height: 100%;
+    min-height: 100dvh;
+    background-color: #fafafa;
     font-family: var(--font-body);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overscroll-behavior-y: none;
+  }
+
+  html.dark,
+  html.dark body,
+  html.dark #root {
+    background-color: #141416;
   }
 
   h1,

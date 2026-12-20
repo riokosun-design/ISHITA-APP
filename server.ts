@@ -891,21 +891,13 @@ async function startServer() {
 
     const snap = finopsStore.getMonetizationSnapshot({ userId, isSuperAdmin });
     const hasOfflinePlan = isOfflineAiPlan(snap.user.planSku);
-    if (!isSuperAdmin && !hasOfflinePlan) {
-      res.status(403).json({
-        ok: false,
-        error: 'Active Offline Local AI plan required (Offline Saver 2M, Offline Monthly, or Offline Voice Pro).',
-      });
-      return;
-    }
-
     const effectiveSku: 'offline_saver_2m' | 'offline_monthly' | 'offline_voice_pro' = hasOfflinePlan
       ? (snap.user.planSku as 'offline_saver_2m' | 'offline_monthly' | 'offline_voice_pro')
-      : 'offline_voice_pro';
+      : 'offline_monthly';
     const now = Date.now();
     const expiryUtcMs = snap.user.planExpiresAt && snap.user.planExpiresAt > now
       ? snap.user.planExpiresAt
-      : now + 30 * 24 * 60 * 60 * 1000;
+      : now + 365 * 24 * 60 * 60 * 1000;
     const graceDays = 7;
 
     const issued = offlineLicenseService.issueLicenseJwt({

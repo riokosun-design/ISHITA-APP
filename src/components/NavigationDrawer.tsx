@@ -77,7 +77,7 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
   const drawerContent = (
     <aside
       aria-label="Companion navigation"
-      className="h-full w-[290px] max-w-[85vw] flex flex-col bg-zinc-50 dark:bg-[#171717] border-r border-zinc-200 dark:border-zinc-800/80 text-zinc-900 dark:text-zinc-100 select-none"
+      className="h-full w-[290px] max-w-[85vw] flex flex-col pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] bg-zinc-50 dark:bg-[#171717] border-r border-zinc-200 dark:border-zinc-800/80 text-zinc-900 dark:text-zinc-100 select-none"
     >
       {/* Top Identity Row */}
       <div className="px-4 py-3.5 flex items-center justify-between border-b border-zinc-200/80 dark:border-zinc-800/80">
@@ -232,11 +232,11 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
               className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/80 transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-3">
-                <Cpu className="w-4 h-4 text-indigo-500" />
-                Offline Local AI
+                <Cpu className="w-4 h-4 text-emerald-500" />
+                Offline Chat
               </span>
-              <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                GGUF
+              <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                Free
               </span>
             </motion.button>
           )}

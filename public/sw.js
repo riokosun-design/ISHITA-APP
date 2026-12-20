@@ -1,5 +1,5 @@
-const CACHE_NAME = 'ishita-pwa-v1';
-const APP_SHELL_URLS = ['/', '/manifest.json', '/icon.svg', '/pwa-192x192.png', '/pwa-512x512.png'];
+const CACHE_NAME = 'ishita-pwa-v2';
+const APP_SHELL_URLS = ['/', '/manifest.json', '/pwa-192x192.png', '/pwa-512x512.png', '/pwa-maskable-512x512.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

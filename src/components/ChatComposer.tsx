@@ -111,7 +111,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const hasText = text.trim().length > 0;
 
   return (
-    <div className="shrink-0 px-3 sm:px-6 pb-3 sm:pb-4 pt-1 bg-white dark:bg-[#212121]">
+    <div className="shrink-0 px-3 sm:px-6 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-1 bg-white dark:bg-[#212121]">
       <div className="max-w-3xl mx-auto">
         {micError && (
           <p className="text-xs text-rose-500 mb-1.5 px-3" role="alert">

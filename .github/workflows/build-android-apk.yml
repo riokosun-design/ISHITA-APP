@@ -123,11 +123,100 @@ jobs:
               )
               text = text.replace("</manifest>", queries_block + "</manifest>")
 
+          # Ensure Android never kills/restarts the Activity & replays splash on nav/uiMode/rotation
+          if "uiMode" not in text and 'android:configChanges="' in text:
+              text = text.replace(
+                  'android:configChanges="',
+                  'android:configChanges="uiMode|navigation|',
+                  1,
+              )
+
           manifest_path.write_text(text, encoding="utf-8")
           print("Patched AndroidManifest.xml successfully.")
           EOF
 
-      - name: Apply ISHITA launcher icons from public/pwa-512x512.png
+      - name: Enable true Android Edge-to-Edge Full-Screen UI (transparent status & nav bars)
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          # 1. styles.xml: transparent status bar & nav bar, dark window bg, notch cutout shortEdges
+          styles_path = Path("android/app/src/main/res/values/styles.xml")
+          styles_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<resources>\n'
+              '    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">\n'
+              '        <item name="colorPrimary">#141416</item>\n'
+              '        <item name="colorPrimaryDark">#141416</item>\n'
+              '        <item name="colorAccent">#e11d48</item>\n'
+              '        <item name="android:windowBackground">#141416</item>\n'
+              '        <item name="android:statusBarColor">@android:color/transparent</item>\n'
+              '        <item name="android:navigationBarColor">@android:color/transparent</item>\n'
+              '        <item name="android:windowLightStatusBar">false</item>\n'
+              '        <item name="android:windowLightNavigationBar">false</item>\n'
+              '        <item name="android:enforceNavigationBarContrast">false</item>\n'
+              '        <item name="android:enforceStatusBarContrast">false</item>\n'
+              '        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n'
+              '    </style>\n'
+              '    <style name="AppTheme.NoActionBar" parent="AppTheme">\n'
+              '        <item name="windowActionBar">false</item>\n'
+              '        <item name="windowNoTitle">true</item>\n'
+              '        <item name="android:windowBackground">#141416</item>\n'
+              '    </style>\n'
+              '    <style name="AppTheme.NoActionBarLaunch" parent="AppTheme.NoActionBar">\n'
+              '        <item name="android:background">#0c0214</item>\n'
+              '    </style>\n'
+              '</resources>\n'
+          )
+          styles_path.write_text(styles_xml, encoding="utf-8")
+
+          # 2. ic_launcher_background.xml: deep obsidian purple matching the new ISHITA logo
+          bg_path = Path("android/app/src/main/res/values/ic_launcher_background.xml")
+          bg_path.write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<resources>\n'
+              '    <color name="ic_launcher_background">#0c0214</color>\n'
+              '</resources>\n',
+              encoding="utf-8",
+          )
+
+          # 3. MainActivity.java: enable WindowCompat edge-to-edge + transparent bars without forced white scrim
+          main_java = Path("android/app/src/main/java/com/ishita/companion/MainActivity.java")
+          main_java.parent.mkdir(parents=True, exist_ok=True)
+          java_src = (
+              "package com.ishita.companion;\n\n"
+              "import android.graphics.Color;\n"
+              "import android.os.Build;\n"
+              "import android.os.Bundle;\n"
+              "import android.view.Window;\n"
+              "import androidx.core.view.WindowCompat;\n"
+              "import androidx.core.view.WindowInsetsControllerCompat;\n"
+              "import com.getcapacitor.BridgeActivity;\n\n"
+              "public class MainActivity extends BridgeActivity {\n"
+              "    @Override\n"
+              "    protected void onCreate(Bundle savedInstanceState) {\n"
+              "        super.onCreate(savedInstanceState);\n"
+              "        Window window = getWindow();\n"
+              "        WindowCompat.setDecorFitsSystemWindows(window, false);\n"
+              "        window.setStatusBarColor(Color.TRANSPARENT);\n"
+              "        window.setNavigationBarColor(Color.TRANSPARENT);\n"
+              "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {\n"
+              "            window.setNavigationBarContrastEnforced(false);\n"
+              "            window.setStatusBarContrastEnforced(false);\n"
+              "        }\n"
+              "        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());\n"
+              "        if (controller != null) {\n"
+              "            controller.setAppearanceLightStatusBars(false);\n"
+              "            controller.setAppearanceLightNavigationBars(false);\n"
+              "        }\n"
+              "    }\n"
+              "}\n"
+          )
+          main_java.write_text(java_src, encoding="utf-8")
+          print("Configured true edge-to-edge Android UI.")
+          EOF
+
+      - name: Apply ISHITA launcher icons (new logo, zero white border)
         run: |
           python3 -m pip install --quiet pillow
           python3 - <<'EOF'
@@ -135,13 +224,17 @@ jobs:
           from PIL import Image, ImageDraw
 
           src = Path("public/pwa-512x512.png")
+          fg_src = Path("public/pwa-maskable-512x512.png")
           if not src.exists():
               src = Path("public/apple-touch-icon.png")
+          if not fg_src.exists():
+              fg_src = src
           if not src.exists():
               print("No PNG icon found, keeping default icon.")
               raise SystemExit(0)
 
           base = Image.open(src).convert("RGBA")
+          fg_base = Image.open(fg_src).convert("RGBA")
           sizes = {
               "mipmap-mdpi": 48,
               "mipmap-hdpi": 72,
@@ -172,16 +265,12 @@ jobs:
               round_icon.paste(icon, (0, 0), mask)
               round_icon.save(out_dir / "ic_launcher_round.png")
 
-              # Adaptive foreground icon (centered with safe padding)
+              # Adaptive foreground icon (full bleed safe-zone logo on #0c0214)
               fg_sz = fg_sizes[folder]
-              inner_sz = int(fg_sz * 0.66)
-              fg_canvas = Image.new("RGBA", (fg_sz, fg_sz), (20, 20, 22, 255))
-              inner = base.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
-              offset = (fg_sz - inner_sz) // 2
-              fg_canvas.paste(inner, (offset, offset), inner)
+              fg_canvas = fg_base.resize((fg_sz, fg_sz), Image.Resampling.LANCZOS)
               fg_canvas.save(out_dir / "ic_launcher_foreground.png")
 
-          print("Generated all ISHITA launcher icons.")
+          print("Generated all new ISHITA launcher icons.")
           EOF
 
       - name: Configure app version & optional release signing

@@ -493,7 +493,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       className="flex-1 flex flex-col min-w-0 h-full bg-zinc-50 dark:bg-[#121214] text-zinc-900 dark:text-zinc-100"
     >
       {/* Top Bar Contract: Breadcrumb Left — Primary Actions Right */}
-      <header className="h-14 shrink-0 px-3 sm:px-6 flex items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
+      <header className="min-h-[3.5rem] h-[calc(3.5rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] shrink-0 px-3 sm:px-6 flex items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b]">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"

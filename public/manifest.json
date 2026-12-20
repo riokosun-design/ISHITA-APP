@@ -7,8 +7,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#17171a",
-  "background_color": "#121214",
+  "theme_color": "#141416",
+  "background_color": "#141416",
   "categories": ["lifestyle", "social", "entertainment"],
   "icons": [
     {
@@ -28,12 +28,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ]
 }

@@ -80,7 +80,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       className="flex-1 flex flex-col min-w-0 h-full bg-zinc-50 dark:bg-[#1a1a1c] text-zinc-900 dark:text-zinc-100"
     >
       {/* Full-Page Top Navigation Header */}
-      <header className="h-14 shrink-0 px-3 sm:px-6 flex items-center gap-2 border-b border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-[#212121]">
+      <header className="min-h-[3.5rem] h-[calc(3.5rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] shrink-0 px-3 sm:px-6 flex items-center gap-2 border-b border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-[#212121]">
         <button
           type="button"
           onClick={handleBackClick}

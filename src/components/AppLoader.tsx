@@ -19,9 +19,9 @@ export const AppLoader: React.FC<AppLoaderProps> = ({ personaName = 'ISHITA', av
       role="status"
       aria-label={personaName}
       initial={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.28, ease: 'easeOut' }}
-      className="fixed inset-0 z-[80] flex flex-col items-center justify-center bg-zinc-50 dark:bg-[#141416] select-none overflow-hidden"
+      exit={{ opacity: 0, pointerEvents: 'none' }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}
+      className="fixed inset-0 z-[80] flex flex-col items-center justify-center bg-zinc-50 dark:bg-[#141416] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] select-none overflow-hidden"
     >
       {/* Center Orbital Emblem (pure CSS GPU transforms — zero main-thread lag) */}
       <div className="relative w-32 h-32 flex items-center justify-center">

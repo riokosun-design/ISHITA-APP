@@ -127,7 +127,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
     <main
       data-testid="onboarding-flow"
       data-step={step}
-      className="relative min-h-screen w-full overflow-hidden bg-zinc-50 dark:bg-[#111113] text-zinc-900 dark:text-zinc-100 flex flex-col items-center justify-center px-4 py-6 sm:p-8"
+      className="relative min-h-[100dvh] w-full overflow-hidden bg-zinc-50 dark:bg-[#111113] text-zinc-900 dark:text-zinc-100 flex flex-col items-center justify-center px-4 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:p-8"
     >
       {/* Dynamic Multi-Layer GPU Ambient Background */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
