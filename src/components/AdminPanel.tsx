@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { ISHITA_PHOTOS, TARA_AVATAR_URL } from '../data/catalog';
+import { apiUrl } from '../lib/apiBase';
 import {
   computeAdminMetrics,
   isValidAvatarImageSource,
@@ -171,7 +172,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const healthPromise = fetch('/api/health')
+      const healthPromise = fetch(apiUrl('/api/health'))
         .then((r) => (r.ok ? (r.json() as Promise<ServerHealthStatus>) : null))
         .catch(() => null);
 

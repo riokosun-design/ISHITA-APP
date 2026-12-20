@@ -12,6 +12,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { BACKCHANNEL_FILLERS, LANGUAGE_OPTIONS, TARA_AVATAR_URL } from '../data/catalog';
+import { apiUrl, apiWsUrl } from '../lib/apiBase';
 import {
   calculateVoiceEndpointing,
   canPlayBackchannel,
@@ -350,7 +351,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
           continue;
         }
         try {
-          const ttsRes = await fetch('/api/tts', {
+          const ttsRes = await fetch(apiUrl('/api/tts'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal,
@@ -422,7 +423,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     }, 800);
 
     try {
-      const res = await fetch('/api/voice-turn', {
+      const res = await fetch(apiUrl('/api/voice-turn'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -531,7 +532,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
       setStatusLabel('Hearing you...');
       try {
         const base64 = await blobToBase64(blob);
-        const res = await fetch('/api/transcribe', {
+        const res = await fetch(apiUrl('/api/transcribe'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -692,8 +693,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     setStatusLabel('Connecting Gemini 4 Live...');
 
     const meta = callMetaRef.current;
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/api/live-voice`);
+    const ws = new WebSocket(apiWsUrl('/api/live-voice'));
     wsRef.current = ws;
 
     const connectTimeout = window.setTimeout(() => {

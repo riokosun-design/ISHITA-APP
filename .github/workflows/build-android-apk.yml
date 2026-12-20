@@ -1,0 +1,253 @@
+name: Build Android APK (ISHITA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "App versionName (e.g. 1.0.0)"
+        required: false
+        default: "1.0.0"
+      version_code:
+        description: "App versionCode (integer, increase for each store update)"
+        required: false
+        default: "1"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "vite.config.ts"
+      - "capacitor.config.json"
+      - ".github/workflows/build-android-apk.yml"
+
+jobs:
+  build-apk:
+    name: Build ISHITA Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install web dependencies
+        run: npm install --include=dev --legacy-peer-deps
+
+      - name: Build web bundle (pointed at Render backend)
+        env:
+          VITE_API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ishita-app.onrender.com' }}
+        run: npm run build
+
+      - name: Install Capacitor CLI & Android runtime (CI only)
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+
+      - name: Preserve reference Kotlin module & generate fresh Capacitor Android project
+        run: |
+          if [ -d "android" ]; then
+            mv android android_native_reference
+          fi
+          npx cap add android
+          npx cap sync android
+
+      - name: Patch AndroidManifest.xml (Audio, Notifications & UPI deep links)
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest_path.read_text(encoding="utf-8")
+
+          permissions = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.VIBRATE",
+          ]
+          missing_perms = [
+              f'    <uses-permission android:name="{p}" />'
+              for p in permissions
+              if p not in text
+          ]
+          if missing_perms:
+              insert_block = "\n".join(missing_perms) + "\n"
+              text = text.replace("</manifest>", insert_block + "</manifest>")
+
+          if 'android:scheme="upi"' not in text:
+              queries_block = (
+                  "    <queries>\n"
+                  "        <intent>\n"
+                  '            <action android:name="android.intent.action.VIEW" />\n'
+                  '            <data android:scheme="upi" />\n'
+                  "        </intent>\n"
+                  "    </queries>\n"
+              )
+              text = text.replace("</manifest>", queries_block + "</manifest>")
+
+          manifest_path.write_text(text, encoding="utf-8")
+          print("Patched AndroidManifest.xml successfully.")
+          EOF
+
+      - name: Apply ISHITA launcher icons from public/pwa-512x512.png
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - <<'EOF'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+
+          src = Path("public/pwa-512x512.png")
+          if not src.exists():
+              src = Path("public/apple-touch-icon.png")
+          if not src.exists():
+              print("No PNG icon found, keeping default icon.")
+              raise SystemExit(0)
+
+          base = Image.open(src).convert("RGBA")
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          fg_sizes = {
+              "mipmap-mdpi": 108,
+              "mipmap-hdpi": 162,
+              "mipmap-xhdpi": 216,
+              "mipmap-xxhdpi": 324,
+              "mipmap-xxxhdpi": 432,
+          }
+
+          res_dir = Path("android/app/src/main/res")
+          for folder, sz in sizes.items():
+              out_dir = res_dir / folder
+              out_dir.mkdir(parents=True, exist_ok=True)
+              icon = base.resize((sz, sz), Image.Resampling.LANCZOS)
+              icon.save(out_dir / "ic_launcher.png")
+
+              # Round launcher icon
+              mask = Image.new("L", (sz, sz), 0)
+              draw = ImageDraw.Draw(mask)
+              draw.ellipse((0, 0, sz, sz), fill=255)
+              round_icon = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+              round_icon.paste(icon, (0, 0), mask)
+              round_icon.save(out_dir / "ic_launcher_round.png")
+
+              # Adaptive foreground icon (centered with safe padding)
+              fg_sz = fg_sizes[folder]
+              inner_sz = int(fg_sz * 0.66)
+              fg_canvas = Image.new("RGBA", (fg_sz, fg_sz), (20, 20, 22, 255))
+              inner = base.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
+              offset = (fg_sz - inner_sz) // 2
+              fg_canvas.paste(inner, (offset, offset), inner)
+              fg_canvas.save(out_dir / "ic_launcher_foreground.png")
+
+          print("Generated all ISHITA launcher icons.")
+          EOF
+
+      - name: Configure app version & optional release signing
+        env:
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
+          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code || '1' }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+            echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
+          else
+            echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
+          fi
+
+          python3 - <<'EOF'
+          import os, re
+          from pathlib import Path
+
+          gradle_path = Path("android/app/build.gradle")
+          content = gradle_path.read_text(encoding="utf-8")
+
+          v_name = os.environ.get("INPUT_VERSION_NAME", "1.0.0").strip() or "1.0.0"
+          v_code = os.environ.get("INPUT_VERSION_CODE", "1").strip() or "1"
+          content = re.sub(r'versionCode\s+\d+', f'versionCode {int(v_code)}', content)
+          content = re.sub(r'versionName\s+"[^"]+"', f'versionName "{v_name}"', content)
+
+          has_ks = all(
+              os.environ.get(k)
+              for k in (
+                  "ANDROID_KEYSTORE_BASE64",
+                  "ANDROID_KEYSTORE_PASSWORD",
+                  "ANDROID_KEY_ALIAS",
+                  "ANDROID_KEY_PASSWORD",
+              )
+          )
+          if has_ks and "signingConfigs {" not in content:
+              signing_block = (
+                  "    signingConfigs {\n"
+                  "        release {\n"
+                  "            storeFile file('release.keystore')\n"
+                  "            storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')\n"
+                  "            keyAlias System.getenv('ANDROID_KEY_ALIAS')\n"
+                  "            keyPassword System.getenv('ANDROID_KEY_PASSWORD')\n"
+                  "        }\n"
+                  "    }\n"
+                  "    buildTypes {"
+              )
+              content = content.replace("    buildTypes {", signing_block, 1)
+              content = content.replace(
+                  "        release {",
+                  "        release {\n            signingConfig signingConfigs.release",
+                  1,
+              )
+
+          gradle_path.write_text(content, encoding="utf-8")
+          print(f"Configured build.gradle (versionName={v_name}, versionCode={v_code}, releaseSigning={has_ks}).")
+          EOF
+
+      - name: Build Signed Release APK (if keystore secrets exist)
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../ishita-release-signed.apk
+
+      - name: Build Debug APK (for instant phone testing when no keystore is set)
+        if: env.HAS_RELEASE_KEYSTORE != 'true'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../ishita-debug.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.HAS_RELEASE_KEYSTORE == 'true' && 'ishita-release-signed-apk' || 'ishita-debug-apk' }}
+          path: |
+            ishita-release-signed.apk
+            ishita-debug.apk
+          if-no-files-found: error
+          retention-days: 30

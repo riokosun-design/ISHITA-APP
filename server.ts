@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import http from 'node:http';
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
+import fs from 'node:fs';
 import { WebSocketServer, type WebSocket } from 'ws';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -624,6 +624,35 @@ async function generateWithFailover(params: {
 
 async function startServer() {
   const app = express();
+
+  const allowedOrigins = new Set<string>([
+    'https://localhost',
+    'http://localhost',
+    'capacitor://localhost',
+    'ionic://localhost',
+    'https://ishita-app.onrender.com',
+  ]);
+  const configuredAppUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (configuredAppUrl) {
+    allowedOrigins.add(configuredAppUrl);
+  }
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && (allowedOrigins.has(origin) || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'))) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-PayZapi-Signature');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   app.use(
     express.json({
       limit: '8mb',
@@ -2134,10 +2163,12 @@ async function startServer() {
   // Start Vite initialization asynchronously so httpServer binds PORT immediately (<150ms)
   // and never triggers cold-boot dev-server startup timeouts.
   if (!IS_PROD) {
-    const viteReady = createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
+    const viteReady = import('vite').then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      }),
+    );
     viteReady.catch((err) => {
       console.error('Vite middleware initialization failed:', err);
     });
@@ -2148,9 +2179,19 @@ async function startServer() {
     });
   } else {
     const distPath = path.resolve(__dirname, 'dist');
+    const indexHtmlPath = path.join(distPath, 'index.html');
+    if (!fs.existsSync(indexHtmlPath)) {
+      console.error(
+        `Missing production build at ${indexHtmlPath}. Run "npm run build" before starting the server.`,
+      );
+    }
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      if (!fs.existsSync(indexHtmlPath)) {
+        res.status(503).send('Production build missing. Run npm run build first.');
+        return;
+      }
+      res.sendFile(indexHtmlPath);
     });
   }
 

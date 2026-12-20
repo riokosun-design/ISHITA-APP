@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LanguagePref } from '../types';
+import { apiUrl } from '../lib/apiBase';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -90,7 +91,7 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
       try {
         let sub = await reg.pushManager.getSubscription();
         if (!sub) {
-          const keyRes = await fetch('/api/push/vapid-public-key');
+          const keyRes = await fetch(apiUrl('/api/push/vapid-public-key'));
           if (!keyRes.ok) return false;
           const keyJson = (await keyRes.json()) as { publicKey?: string };
           if (!keyJson.publicKey) return false;
@@ -99,7 +100,7 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
             applicationServerKey: urlBase64ToUint8Array(keyJson.publicKey) as unknown as BufferSource,
           });
         }
-        await fetch('/api/push/subscribe', {
+        await fetch(apiUrl('/api/push/subscribe'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -182,7 +183,7 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
       if (reg && 'pushManager' in reg) {
         const sub = await reg.pushManager.getSubscription();
         if (sub) {
-          await fetch('/api/push/unsubscribe', {
+          await fetch(apiUrl('/api/push/unsubscribe'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ endpoint: sub.endpoint }),
@@ -251,7 +252,7 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
     // Ask server push endpoint first (works even when offline/backgrounded via VAPID)
     if (params.userId) {
       try {
-        const pushRes = await fetch('/api/push/test', {
+        const pushRes = await fetch(apiUrl('/api/push/test'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

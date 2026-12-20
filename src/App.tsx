@@ -76,6 +76,7 @@ import {
   type ProactiveSetPlan,
 } from './engine/companionLogic';
 import { usePushNotifications } from './hooks/usePushAndPwa';
+import { apiUrl } from './lib/apiBase';
 import {
   CALL_AD_REWARD_SECONDS,
   CHAT_AD_REWARD_MESSAGES,
@@ -982,7 +983,7 @@ function CompanionApp() {
         const chatController = new AbortController();
         const chatTimeout = window.setTimeout(() => chatController.abort(), 17_000);
         try {
-          const response = await fetch('/api/chat', {
+          const response = await fetch(apiUrl('/api/chat'), {
             method: 'POST',
             signal: chatController.signal,
             headers: { 'Content-Type': 'application/json' },
@@ -1486,7 +1487,7 @@ function CompanionApp() {
       });
 
       const curUser = userProfileRef.current;
-      const res = await fetch('/api/transcribe', {
+      const res = await fetch(apiUrl('/api/transcribe'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1616,7 +1617,7 @@ function CompanionApp() {
         const fetchTimeout = window.setTimeout(() => controller.abort(), 7_500);
         let res: Response | null = null;
         try {
-          res = await fetch('/api/tts', {
+          res = await fetch(apiUrl('/api/tts'), {
             method: 'POST',
             signal: controller.signal,
             headers: { 'Content-Type': 'application/json' },
@@ -1793,7 +1794,7 @@ function CompanionApp() {
       });
 
       // Kick off curious unsend reaction API in parallel with a short noticing beat
-      const reactionPromise = fetch('/api/unsend-reaction', {
+      const reactionPromise = fetch(apiUrl('/api/unsend-reaction'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2078,7 +2079,7 @@ function CompanionApp() {
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), 9_000);
       try {
-        const res = await fetch('/api/gift-reaction', {
+        const res = await fetch(apiUrl('/api/gift-reaction'), {
           method: 'POST',
           signal: controller.signal,
           headers: { 'Content-Type': 'application/json' },
@@ -2225,7 +2226,7 @@ function CompanionApp() {
 
       setAwayBurstBusy(true);
       try {
-        const res = await fetch('/api/proactive-burst', {
+        const res = await fetch(apiUrl('/api/proactive-burst'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

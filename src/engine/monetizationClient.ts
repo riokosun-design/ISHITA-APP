@@ -6,6 +6,7 @@ import type {
   VoicePackSku,
 } from './finopsConfig';
 import type { LanguagePref } from '../types';
+import { apiUrl } from '../lib/apiBase';
 
 export interface ServerGiftMemoryItem {
   id: string;
@@ -122,7 +123,7 @@ export async function fetchMonetizationState(params: {
       ...(params.languagePref ? { language: params.languagePref } : {}),
       ...(params.isSuperAdmin ? { isSuperAdmin: '1' } : {}),
     });
-    const res = await fetch(`/api/monetization/state?${qs.toString()}`);
+    const res = await fetch(apiUrl(`/api/monetization/state?${qs.toString()}`));
     if (!res.ok) return null;
     const data = (await res.json()) as Partial<MonetizationStateSnapshot> & {
       ok?: boolean;
@@ -155,7 +156,7 @@ export async function verifyPlayPurchaseOnServer(params: {
     params.purchaseToken ||
     `gp_${params.productType}_${params.sku}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   try {
-    const res = await fetch('/api/billing/verify-play', {
+    const res = await fetch(apiUrl('/api/billing/verify-play'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -200,7 +201,7 @@ export async function issueRewardedAdSession(params: {
   rewardType: 'chat_msg_ad' | 'live_call_ad';
 } | null> {
   try {
-    const res = await fetch('/api/ads/session', {
+    const res = await fetch(apiUrl('/api/ads/session'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -242,7 +243,7 @@ export async function submitAdMobSsvReward(params: {
   snapshot?: MonetizationStateSnapshot;
 }> {
   try {
-    const res = await fetch('/api/ads/admob-ssv', {
+    const res = await fetch(apiUrl('/api/ads/admob-ssv'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -283,7 +284,7 @@ export async function claimReferralOnServer(params: {
   snapshot?: MonetizationStateSnapshot;
 }> {
   try {
-    const res = await fetch('/api/monetization/referral', {
+    const res = await fetch(apiUrl('/api/monetization/referral'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -326,7 +327,7 @@ export async function generateVipLoveDiary(params: {
   model?: string;
 }> {
   try {
-    const res = await fetch('/api/vip-diary', {
+    const res = await fetch(apiUrl('/api/vip-diary'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -392,7 +393,7 @@ export async function createPayZapiUpiOrder(params: {
   order?: PayZapiCheckoutOrder;
 }> {
   try {
-    const res = await fetch('/api/payments/payzapi/create-order', {
+    const res = await fetch(apiUrl('/api/payments/payzapi/create-order'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -428,7 +429,7 @@ export async function pollPayZapiOrderStatus(params: {
   try {
     const qs = new URLSearchParams({ userId: params.userId });
     const res = await fetch(
-      `/api/payments/payzapi/status/${encodeURIComponent(params.orderId)}?${qs.toString()}`,
+      apiUrl(`/api/payments/payzapi/status/${encodeURIComponent(params.orderId)}?${qs.toString()}`),
     );
     const data = (await res.json()) as {
       ok?: boolean;
@@ -466,7 +467,7 @@ export async function issueOfflineLicenseOnServer(params: {
   };
 }> {
   try {
-    const res = await fetch('/api/offline/license/issue', {
+    const res = await fetch(apiUrl('/api/offline/license/issue'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
