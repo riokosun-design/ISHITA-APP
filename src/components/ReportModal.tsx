@@ -55,7 +55,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
         type="button"
         aria-label="Close safety modal backdrop"
         onClick={onClose}
-        className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+        className="fixed inset-0 bg-black/75"
       />
       <div className="relative z-10 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#212121] border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100 p-6 space-y-4">
         <div className="flex items-center justify-between">

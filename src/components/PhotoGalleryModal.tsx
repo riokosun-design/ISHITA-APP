@@ -54,7 +54,7 @@ export const PhotoGalleryModal: React.FC<PhotoGalleryModalProps> = ({
             type="button"
             aria-label="Close gallery backdrop"
             onClick={onClose}
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/75"
           />
 
           <motion.div
@@ -110,7 +110,7 @@ export const PhotoGalleryModal: React.FC<PhotoGalleryModalProps> = ({
                       <div className="text-xs font-semibold truncate">{photo.title}</div>
                       <div className="text-[10.5px] text-zinc-200/90 truncate">{photo.subtitle}</div>
                     </div>
-                    <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/50 backdrop-blur-xs text-white flex items-center justify-center opacity-85 group-hover:opacity-100 transition-opacity">
+                    <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center opacity-85 group-hover:opacity-100 transition-opacity">
                       <ZoomIn className="w-3.5 h-3.5" />
                     </span>
                   </motion.button>

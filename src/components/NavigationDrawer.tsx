@@ -389,7 +389,7 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
               transition={{ duration: 0.2 }}
               aria-label="Close drawer backdrop"
               onClick={onClose}
-              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+              className="fixed inset-0 bg-black/65"
             />
             <motion.div
               initial={{ x: '-100%' }}

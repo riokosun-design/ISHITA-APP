@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookHeart,
   Check,
   Copy,
-  Cpu,
   Globe,
   Moon,
   Phone,
@@ -38,7 +37,6 @@ interface SubscriptionSheetProps {
   onClaimReferral?: (code: string) => Promise<string | null>;
   onGenerateVipDiary?: () => Promise<string | null>;
   onOpenOfflineAi?: () => void;
-  initialTab?: 'online' | 'offline';
 }
 
 interface PlanCardDef {
@@ -142,41 +140,6 @@ const SCALE_PLAN_CARDS: PlanCardDef[] = [
   },
 ];
 
-const OFFLINE_AI_PLAN_CARDS: PlanCardDef[] = [
-  {
-    sku: 'offline_saver_2m',
-    name: 'Offline Saver (2 Months)',
-    priceInr: REMOTE_CONFIG_DEFAULT.offlineLocalAiPlans.offline_saver_2m.priceInr,
-    cadence: '60 days · ₹99.5/mo effective',
-    dailyMessages: 99999,
-    bonusLiveSecondsPerDay: 0,
-    highlight: 'Best Offline Value',
-    perks: ['Unlimited On-Device GGUF chat', '100% ad-free offline', '7-day ECDSA offline grace'],
-    accent: 'rose',
-  },
-  {
-    sku: 'offline_monthly',
-    name: 'Offline Monthly',
-    priceInr: REMOTE_CONFIG_DEFAULT.offlineLocalAiPlans.offline_monthly.priceInr,
-    cadence: 'per month',
-    dailyMessages: 99999,
-    bonusLiveSecondsPerDay: 0,
-    perks: ['Unlimited llama.cpp chat', 'Private on-device GGUF', 'Zero internet required'],
-    accent: 'zinc',
-  },
-  {
-    sku: 'offline_voice_pro',
-    name: 'Offline Voice Pro',
-    priceInr: REMOTE_CONFIG_DEFAULT.offlineLocalAiPlans.offline_voice_pro.priceInr,
-    cadence: 'per month · Hybrid AI + Voice',
-    dailyMessages: 99999,
-    bonusLiveSecondsPerDay: 0,
-    highlight: 'Offline + 3m Live Call',
-    perks: ['Unlimited Offline Local AI', '3 mins/mo Gemini 4 Live HD call', '100% ad-free'],
-    accent: 'indigo',
-  },
-];
-
 const VOICE_PACK_CARDS: Array<{ sku: VoicePackSku; label: string; minutes: number; priceInr: number }> = [
   { sku: 'live_pack_2m', label: '2 Min Live Call', minutes: 2, priceInr: 29 },
   { sku: 'live_pack_5m', label: '5 Min Live Call', minutes: 5, priceInr: 69 },
@@ -194,12 +157,7 @@ export const SubscriptionSheet: React.FC<SubscriptionSheetProps> = ({
   onClaimReferral,
   onGenerateVipDiary,
   onOpenOfflineAi,
-  initialTab = 'online',
 }) => {
-  const [planTab, setPlanTab] = useState<'online' | 'offline'>(initialTab);
-  useEffect(() => {
-    if (open) setPlanTab(initialTab);
-  }, [open, initialTab]);
   const [busySku, setBusySku] = useState<string | null>(null);
   const [referralInput, setReferralInput] = useState('');
   const [referralStatus, setReferralStatus] = useState<string | null>(null);
@@ -217,8 +175,7 @@ export const SubscriptionSheet: React.FC<SubscriptionSheetProps> = ({
     Boolean(monetizationState?.policy.canUseNemotronDiary) ||
     Boolean(monetizationState?.quota.isUnlimited);
 
-  const onlinePlans = isFoundingUser ? FOUNDING_PLAN_CARDS : SCALE_PLAN_CARDS;
-  const plansToShow = planTab === 'offline' ? OFFLINE_AI_PLAN_CARDS : onlinePlans;
+  const plansToShow = isFoundingUser ? FOUNDING_PLAN_CARDS : SCALE_PLAN_CARDS;
 
   const handleChoosePlan = async (sku: FinOpsPlanSku) => {
     if (!onSelectFinOpsPlan) return;
@@ -288,7 +245,7 @@ export const SubscriptionSheet: React.FC<SubscriptionSheetProps> = ({
             type="button"
             aria-label="Close plans backdrop"
             onClick={onClose}
-            className="fixed inset-0 bg-black/65 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/75"
           />
           <motion.div
             initial={{ opacity: 0, y: 40, scale: 0.96 }}
@@ -326,55 +283,14 @@ export const SubscriptionSheet: React.FC<SubscriptionSheetProps> = ({
               </button>
             </div>
 
-            {/* Plan Mode Switcher (Online Cloud vs Offline Local AI) + 5-Country Regional PPP Switcher */}
+            {/* 5-Country Regional PPP Switcher + Free Offline Chat Shortcut */}
             <div className="px-5 sm:px-6 pt-3 pb-2.5 space-y-2.5 border-b border-zinc-100 dark:border-zinc-800/70">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div
-                  data-testid="plan-mode-tabs"
-                  className="inline-flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#111114] border border-zinc-200/70 dark:border-zinc-800/80"
-                >
-                  <button
-                    type="button"
-                    data-testid="tab-online-plans"
-                    onClick={() => setPlanTab('online')}
-                    className={`relative px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                      planTab === 'online'
-                        ? 'text-zinc-900 dark:text-zinc-100'
-                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                    }`}
-                  >
-                    {planTab === 'online' && (
-                      <motion.span
-                        layoutId="plan-tab-indicator"
-                        transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                        className="absolute inset-0 rounded-lg bg-white dark:bg-[#27272d] shadow-xs"
-                      />
-                    )}
-                    <span className="relative z-10">Online Cloud Plans</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="tab-offline-plans"
-                    onClick={() => setPlanTab('offline')}
-                    className={`relative px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      planTab === 'offline'
-                        ? 'text-white'
-                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                    }`}
-                  >
-                    {planTab === 'offline' && (
-                      <motion.span
-                        layoutId="plan-tab-indicator"
-                        transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                        className="absolute inset-0 rounded-lg bg-rose-600 shadow-xs"
-                      />
-                    )}
-                    <WifiOff className="w-3.5 h-3.5 relative z-10" />
-                    <span className="relative z-10">Offline Local AI</span>
-                  </button>
-                </div>
-
-                {onOpenOfflineAi && (
+              {onOpenOfflineAi && (
+                <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+                  <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300 min-w-0">
+                    <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate font-medium">Offline AI is 100% free — no plan needed</span>
+                  </div>
                   <button
                     type="button"
                     data-testid="open-gguf-store-btn"
@@ -382,13 +298,12 @@ export const SubscriptionSheet: React.FC<SubscriptionSheetProps> = ({
                       onClose();
                       onOpenOfflineAi();
                     }}
-                    className="text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1 hover:underline cursor-pointer"
+                    className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 shrink-0 hover:underline cursor-pointer"
                   >
-                    <Cpu className="w-3.5 h-3.5" />
-                    GGUF Model Store
+                    Open Free
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <span className="text-xs text-zinc-500 dark:text-zinc-400 inline-flex items-center gap-1.5">
@@ -420,7 +335,7 @@ export const SubscriptionSheet: React.FC<SubscriptionSheetProps> = ({
 
             <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-5">
               {/* Scale Mode Split-Session Banner (35 Daytime + 25 Night Bonus after 8 PM) */}
-              {planTab === 'online' && splitSession?.enabled && (
+              {splitSession?.enabled && (
                 <div className="p-3.5 rounded-2xl bg-indigo-50/75 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-800/50 text-xs flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-200">
                     <Moon className="w-4 h-4 shrink-0 text-indigo-500" />
@@ -441,10 +356,7 @@ export const SubscriptionSheet: React.FC<SubscriptionSheetProps> = ({
                   const localized = resolveRegionalPrice(plan.sku, plan.priceInr, region);
                   const isCurrent = activePlanSku === plan.sku;
                   const isFeatured =
-                    plan.sku === 'founding_crush' ||
-                    plan.sku === 'crush_plus' ||
-                    plan.sku === 'offline_saver_2m' ||
-                    plan.sku === 'offline_voice_pro';
+                    plan.sku === 'founding_crush' || plan.sku === 'crush_plus';
 
                   const cardBorderClass = isFeatured
                     ? 'border-rose-500/60 dark:border-rose-500/50 bg-gradient-to-br from-rose-50/90 via-white to-amber-50/50 dark:from-[#26141b] dark:via-[#1e1b20] dark:to-[#24161a] shadow-sm shadow-rose-500/10'
@@ -496,11 +408,11 @@ export const SubscriptionSheet: React.FC<SubscriptionSheetProps> = ({
                         <rect width="100%" height="100%" fill={`url(#${patternId})`} />
                       </svg>
 
-                      {/* Ambient corner glow for featured card */}
+                      {/* Ambient corner radial glow (GPU-cheap, zero blur filter) */}
                       {isFeatured && (
                         <div
                           aria-hidden="true"
-                          className="pointer-events-none absolute -top-12 -right-12 w-36 h-36 rounded-full bg-rose-500/15 dark:bg-rose-500/20 blur-2xl"
+                          className="pointer-events-none absolute -top-12 -right-12 w-40 h-40 rounded-full bg-[radial-gradient(circle,rgba(244,63,94,0.22)_0%,transparent_70%)]"
                         />
                       )}
 

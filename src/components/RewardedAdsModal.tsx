@@ -227,7 +227,7 @@ export const RewardedAdsModal: React.FC<RewardedAdsModalProps> = ({
           aria-modal="true"
           aria-label="Unlock chat and Gemini 4 Live limits with rewarded ads"
           data-testid="rewarded-ads-modal"
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => {
             if (!watchingKind && !verifying) onClose();
           }}

@@ -55,14 +55,21 @@ export interface PayZapiEnvConfig {
   webhookConfigured: boolean;
 }
 
+function sanitizeEnvSecret(raw: string | undefined): string {
+  if (!raw) return '';
+  return raw
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim()
+    .replace(/^(['"])([\s\S]*)\1$/, '$2')
+    .trim()
+    .replace(/\s+/g, '');
+}
+
 export function getPayZapiEnvConfig(env: NodeJS.ProcessEnv = process.env): PayZapiEnvConfig {
-  const apiKey = (env.PAYZAPI_API_KEY || env.PAYZAPI_KEY || '').trim();
-  const webhookSecret = (
-    env.PAYZAPI_WEBHOOK_SECRET ||
-    env.PAYZAPI_API_SECRET ||
-    env.PAYZAPI_SECRET ||
-    ''
-  ).trim();
+  const apiKey = sanitizeEnvSecret(env.PAYZAPI_API_KEY || env.PAYZAPI_KEY);
+  const webhookSecret = sanitizeEnvSecret(
+    env.PAYZAPI_WEBHOOK_SECRET || env.PAYZAPI_API_SECRET || env.PAYZAPI_SECRET,
+  );
   const rawProvider = (env.PAYZAPI_PAYMENT_PROVIDER || 'fampay').trim().toLowerCase();
   const paymentProvider: PayZapiUpiProvider = ALLOWED_UPI_PROVIDERS.has(
     rawProvider as PayZapiUpiProvider,

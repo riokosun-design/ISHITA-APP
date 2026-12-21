@@ -1,5 +1,6 @@
-const CACHE_NAME = 'ishita-pwa-v2';
+const CACHE_NAME = 'ishita-pwa-v3';
 const APP_SHELL_URLS = ['/', '/manifest.json', '/pwa-192x192.png', '/pwa-512x512.png', '/pwa-maskable-512x512.png', '/apple-touch-icon.png'];
+const OFFLINE_AI_CACHE = 'ishita-offline-ai-v1';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -17,7 +18,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== CACHE_NAME)
+            .filter((k) => k !== CACHE_NAME && k !== OFFLINE_AI_CACHE)
             .map((k) => caches.delete(k)),
         ),
       )
@@ -25,11 +26,32 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-first navigation & safe static fallback; never intercept /api/ requests
+// Network-first navigation & safe static fallback; cache wllama.wasm for offline AI; never intercept /api/ requests
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+
+  if (
+    url.hostname === 'cdn.jsdelivr.net' &&
+    url.pathname.includes('@wllama/wllama') &&
+    url.pathname.endsWith('.wasm')
+  ) {
+    event.respondWith(
+      caches.open(OFFLINE_AI_CACHE).then((cache) =>
+        cache.match(req).then(
+          (cached) =>
+            cached ||
+            fetch(req).then((resp) => {
+              if (resp.ok) cache.put(req, resp.clone());
+              return resp;
+            }),
+        ),
+      ),
+    );
+    return;
+  }
+
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 

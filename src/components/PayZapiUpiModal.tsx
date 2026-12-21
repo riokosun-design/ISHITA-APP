@@ -155,7 +155,7 @@ export const PayZapiUpiModal: React.FC<PayZapiUpiModalProps> = ({
             type="button"
             aria-label="Close UPI checkout backdrop"
             onClick={onClose}
-            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/78"
           />
 
           <motion.div

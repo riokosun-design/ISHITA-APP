@@ -137,8 +137,8 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
           }}
           className="absolute inset-0 transition-transform duration-700 ease-out"
         >
-          <div className="onboarding-aurora-a absolute -top-28 -left-24 w-[420px] h-[420px] sm:w-[560px] sm:h-[560px] rounded-full bg-gradient-to-br from-rose-500/22 via-pink-500/14 to-transparent dark:from-rose-600/25 dark:via-fuchsia-600/12 blur-3xl" />
-          <div className="onboarding-aurora-b absolute -bottom-32 -right-24 w-[420px] h-[420px] sm:w-[580px] sm:h-[580px] rounded-full bg-gradient-to-tl from-amber-400/20 via-rose-400/15 to-transparent dark:from-amber-500/15 dark:via-rose-600/20 blur-3xl" />
+          <div className="onboarding-aurora-a absolute -top-28 -left-24 w-[420px] h-[420px] sm:w-[560px] sm:h-[560px] rounded-full bg-[radial-gradient(circle,rgba(244,63,94,0.22)_0%,rgba(236,72,153,0.08)_45%,transparent_72%)]" />
+          <div className="onboarding-aurora-b absolute -bottom-32 -right-24 w-[420px] h-[420px] sm:w-[580px] sm:h-[580px] rounded-full bg-[radial-gradient(circle,rgba(251,191,36,0.18)_0%,rgba(244,63,94,0.08)_45%,transparent_72%)]" />
         </div>
 
         {/* Floating luminous bokeh dots */}
@@ -217,7 +217,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
         </div>
 
         {/* Dedicated Step Card Surface */}
-        <div className="relative rounded-3xl bg-white/90 dark:bg-[#1b1b1f]/90 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800/90 shadow-xl shadow-rose-950/5 dark:shadow-black/40 overflow-hidden">
+        <div className="relative rounded-3xl bg-white dark:bg-[#1b1b1f] border border-zinc-200/80 dark:border-zinc-800/90 shadow-xl shadow-rose-950/5 dark:shadow-black/40 overflow-hidden gpu-layer">
           <div className="p-6 sm:p-8 min-h-[420px] flex flex-col justify-between">
             <AnimatePresence mode="wait" custom={direction}>
               {/* STEP 1: NAME */}

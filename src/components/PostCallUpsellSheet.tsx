@@ -99,7 +99,7 @@ export const PostCallUpsellSheet: React.FC<PostCallUpsellSheetProps> = ({
             type="button"
             aria-label="Close call upsell backdrop"
             onClick={onClose}
-            className="fixed inset-0 bg-black/65 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/75"
           />
 
           <motion.div

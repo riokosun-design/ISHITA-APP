@@ -77,6 +77,13 @@ import {
 } from './engine/companionLogic';
 import { usePushNotifications } from './hooks/usePushAndPwa';
 import { apiUrl } from './lib/apiBase';
+import { OFFLINE_GGUF_CATALOG } from './engine/offlineLocalAi';
+import {
+  generateOfflineChatReply,
+  getOfflineEngineSnapshot,
+  subscribeOfflineEngine,
+  type OfflineEngineSnapshot,
+} from './lib/localWllamaEngine';
 import {
   CALL_AD_REWARD_SECONDS,
   CHAT_AD_REWARD_MESSAGES,
@@ -269,8 +276,11 @@ function CompanionApp() {
   });
   const [giftsOpen, setGiftsOpen] = useState(false);
   const [plansOpen, setPlansOpen] = useState(false);
-  const [plansInitialTab, setPlansInitialTab] = useState<'online' | 'offline'>('online');
   const [offlineAiOpen, setOfflineAiOpen] = useState(false);
+  const [offlineEngine, setOfflineEngine] = useState<OfflineEngineSnapshot>(() =>
+    getOfflineEngineSnapshot(),
+  );
+  useEffect(() => subscribeOfflineEngine(setOfflineEngine), []);
   const [postCallUpsellOpen, setPostCallUpsellOpen] = useState(false);
   const [memoriesOpen, setMemoriesOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<ChatMessage | null>(null);
@@ -1010,52 +1020,124 @@ function CompanionApp() {
         history: cleanHistory,
       });
 
-      // Reliable 2-attempt delivery (17s timeout per attempt + 650ms retry) so messages never go silently unanswered
+      // Native In-App Offline AI routing (when user activates Offline Chat or loses internet with a saved model)
+      const activeOfflineSnap = getOfflineEngineSnapshot();
+      const cachedOfflineModel = activeOfflineSnap.activeModelId
+        ? OFFLINE_GGUF_CATALOG.find(
+            (m) =>
+              m.id === activeOfflineSnap.activeModelId &&
+              activeOfflineSnap.cachedUrls.includes(m.downloadUrl),
+          ) || null
+        : OFFLINE_GGUF_CATALOG.find((m) =>
+            activeOfflineSnap.cachedUrls.includes(m.downloadUrl),
+          ) || null;
+      const shouldUseOfflineFirst = Boolean(
+        cachedOfflineModel &&
+          (activeOfflineSnap.offlineModeEnabled ||
+            (typeof navigator !== 'undefined' && navigator.onLine === false)),
+      );
+
       let data: StructuredChatResponse | null = null;
       let hitDailyLimit429 = false;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const chatController = new AbortController();
-        const chatTimeout = window.setTimeout(() => chatController.abort(), 17_000);
-        try {
-          const response = await fetch(apiUrl('/api/chat'), {
-            method: 'POST',
-            signal: chatController.signal,
-            headers: { 'Content-Type': 'application/json' },
-            body: payloadJson,
-          });
-          if (response.status === 429) {
-            hitDailyLimit429 = true;
-            try {
-              const limitBody = (await response.json()) as {
-                monetization?: MonetizationStateSnapshot;
-              };
-              if (limitBody.monetization) {
-                setMonetizationState(limitBody.monetization);
+      let usedLocalOfflineAi = false;
+
+      if (shouldUseOfflineFirst && cachedOfflineModel) {
+        setIsTyping(true);
+        setCompanion((c) => (c ? { ...c, aiStatus: 'typing' } : c));
+        const localReplies = await generateOfflineChatReply({
+          model: cachedOfflineModel,
+          personaName: currentCompanion.personaName,
+          userName: currentUser.name,
+          language: currentUser.languagePref,
+          history: cleanHistory,
+          latestUserMessages: batchTexts,
+        });
+        setIsTyping(false);
+        if (localReplies && localReplies.length > 0) {
+          usedLocalOfflineAi = true;
+          data = {
+            replies: localReplies,
+            reaction_to_user: null,
+            trigger_call: false,
+            mood_delta: 0,
+            active_provider: 'local-offline',
+            active_model: cachedOfflineModel.id,
+          };
+        }
+      }
+
+      if (!data) {
+        // Reliable 2-attempt delivery (17s timeout per attempt + 650ms retry) so messages never go silently unanswered
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const chatController = new AbortController();
+          const chatTimeout = window.setTimeout(() => chatController.abort(), 17_000);
+          try {
+            const response = await fetch(apiUrl('/api/chat'), {
+              method: 'POST',
+              signal: chatController.signal,
+              headers: { 'Content-Type': 'application/json' },
+              body: payloadJson,
+            });
+            if (response.status === 429) {
+              hitDailyLimit429 = true;
+              try {
+                const limitBody = (await response.json()) as {
+                  monetization?: MonetizationStateSnapshot;
+                };
+                if (limitBody.monetization) {
+                  setMonetizationState(limitBody.monetization);
+                }
+              } catch {
+                // ignore parse error
               }
-            } catch {
-              // ignore parse error
-            }
-            break;
-          }
-          if (response.ok) {
-            const parsed = (await response.json()) as StructuredChatResponse & {
-              monetization?: MonetizationStateSnapshot;
-            };
-            if (parsed?.monetization) {
-              setMonetizationState(parsed.monetization);
-            }
-            if (Array.isArray(parsed?.replies) && parsed.replies.length > 0) {
-              data = parsed;
               break;
             }
+            if (response.ok) {
+              const parsed = (await response.json()) as StructuredChatResponse & {
+                monetization?: MonetizationStateSnapshot;
+              };
+              if (parsed?.monetization) {
+                setMonetizationState(parsed.monetization);
+              }
+              if (Array.isArray(parsed?.replies) && parsed.replies.length > 0) {
+                data = parsed;
+                break;
+              }
+            }
+          } catch {
+            // retry once on transient abort/network hiccup
+          } finally {
+            window.clearTimeout(chatTimeout);
           }
-        } catch {
-          // retry once on transient abort/network hiccup
-        } finally {
-          window.clearTimeout(chatTimeout);
+          if (attempt === 0) {
+            await sleep(650);
+          }
         }
-        if (attempt === 0) {
-          await sleep(650);
+      }
+
+      // Automatic offline fallback if cloud API failed and user already has a model saved on device
+      if (!data && !hitDailyLimit429 && !usedLocalOfflineAi && cachedOfflineModel) {
+        setIsTyping(true);
+        setCompanion((c) => (c ? { ...c, aiStatus: 'typing' } : c));
+        const fallbackLocal = await generateOfflineChatReply({
+          model: cachedOfflineModel,
+          personaName: currentCompanion.personaName,
+          userName: currentUser.name,
+          language: currentUser.languagePref,
+          history: cleanHistory,
+          latestUserMessages: batchTexts,
+        });
+        setIsTyping(false);
+        if (fallbackLocal && fallbackLocal.length > 0) {
+          usedLocalOfflineAi = true;
+          data = {
+            replies: fallbackLocal,
+            reaction_to_user: null,
+            trigger_call: false,
+            mood_delta: 0,
+            active_provider: 'local-offline',
+            active_model: cachedOfflineModel.id,
+          };
         }
       }
 
@@ -2896,12 +2978,17 @@ function CompanionApp() {
   }, [isSuperAdmin, quotaWindow, userProfile]);
 
   const effectiveTyping = Boolean(isTyping || companion?.aiStatus === 'typing');
+  const isOfflineChatActive = Boolean(
+    offlineEngine.offlineModeEnabled && offlineEngine.cachedUrls.length > 0,
+  );
   const presenceSubtitle = companion
     ? effectiveTyping
       ? 'Typing...'
-      : companion.aiStatus === 'online'
-        ? 'Online'
-        : formatLastSeen(companion.lastSeenAt)
+      : isOfflineChatActive
+        ? 'Offline AI Ready'
+        : companion.aiStatus === 'online'
+          ? 'Online'
+          : formatLastSeen(companion.lastSeenAt)
     : '';
 
   const isBlockedAccount = Boolean(userProfile?.accountStatus === 'blocked' && !isSuperAdmin);
@@ -2968,7 +3055,6 @@ function CompanionApp() {
               setGiftsOpen(true);
             }}
             onOpenPlans={() => {
-              setPlansInitialTab('online');
               setPlansOpen(true);
             }}
             onOpenOfflineAi={() => setOfflineAiOpen(true)}
@@ -3204,7 +3290,6 @@ function CompanionApp() {
                               data-testid="menu-open-plans-btn"
                               onClick={() => {
                                 setHeaderMenuOpen(false);
-                                setPlansInitialTab('online');
                                 setPlansOpen(true);
                               }}
                               className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 flex items-center gap-2.5 cursor-pointer"
@@ -3361,18 +3446,13 @@ function CompanionApp() {
             onClaimReferral={handleClaimReferral}
             onGenerateVipDiary={handleGenerateVipDiary}
             onOpenOfflineAi={() => setOfflineAiOpen(true)}
-            initialTab={plansInitialTab}
           />
 
           <OfflineAiModal
             open={offlineAiOpen}
             onClose={() => setOfflineAiOpen(false)}
-            userId={userProfile.uid}
-            isSuperAdmin={isSuperAdmin}
-            monetizationState={monetizationState}
-            onOpenOfflinePlans={() => {
-              setPlansInitialTab('offline');
-              setPlansOpen(true);
+            onOfflineReady={(model) => {
+              showNotice(`Offline AI active: ${model.displayName} — chat anytime without internet!`);
             }}
           />
 

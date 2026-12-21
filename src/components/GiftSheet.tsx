@@ -60,7 +60,7 @@ export const GiftSheet: React.FC<GiftSheetProps> = ({
             type="button"
             aria-label="Close gift store backdrop"
             onClick={onClose}
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/75"
           />
           <motion.div
             initial={{ opacity: 0, y: 40, scale: 0.96 }}

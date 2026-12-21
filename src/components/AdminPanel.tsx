@@ -1483,7 +1483,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             type="button"
             aria-label="Close chat inspector"
             onClick={() => setInspectTarget(null)}
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/75"
           />
           <div className="relative z-10 w-full max-w-lg max-h-[82vh] flex flex-col rounded-2xl bg-white dark:bg-[#1c1c20] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
             <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
@@ -1600,7 +1600,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             type="button"
             aria-label="Close block modal"
             onClick={() => setBlockTarget(null)}
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/75"
           />
           <div className="relative z-10 w-full max-w-md rounded-2xl bg-white dark:bg-[#1c1c20] border border-zinc-200 dark:border-zinc-800 p-5 space-y-4">
             <h2 className="text-base font-display font-semibold">
