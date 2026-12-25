@@ -65,11 +65,32 @@ function sanitizeEnvSecret(raw: string | undefined): string {
     .replace(/\s+/g, '');
 }
 
+function looksLikeUrl(val: string): boolean {
+  return /^https?:\/\//i.test(val);
+}
+
+function looksLikePayZapiApiKey(val: string): boolean {
+  return /^fam_(live|test)_/i.test(val);
+}
+
 export function getPayZapiEnvConfig(env: NodeJS.ProcessEnv = process.env): PayZapiEnvConfig {
-  const apiKey = sanitizeEnvSecret(env.PAYZAPI_API_KEY || env.PAYZAPI_KEY);
-  const webhookSecret = sanitizeEnvSecret(
+  let apiKey = sanitizeEnvSecret(env.PAYZAPI_API_KEY || env.PAYZAPI_KEY);
+  let webhookSecret = sanitizeEnvSecret(
     env.PAYZAPI_WEBHOOK_SECRET || env.PAYZAPI_API_SECRET || env.PAYZAPI_SECRET,
   );
+
+  // Recover gracefully if user pasted the PayZapi Base URL into PAYZAPI_API_KEY
+  // and put their actual fam_live_/fam_test_ API key into PAYZAPI_WEBHOOK_SECRET.
+  if (looksLikeUrl(apiKey) && webhookSecret && !looksLikeUrl(webhookSecret)) {
+    if (looksLikePayZapiApiKey(webhookSecret) || webhookSecret.length >= 12) {
+      apiKey = webhookSecret;
+      webhookSecret = '';
+    }
+  } else if (!apiKey && looksLikePayZapiApiKey(webhookSecret)) {
+    apiKey = webhookSecret;
+    webhookSecret = '';
+  }
+
   const rawProvider = (env.PAYZAPI_PAYMENT_PROVIDER || 'fampay').trim().toLowerCase();
   const paymentProvider: PayZapiUpiProvider = ALLOWED_UPI_PROVIDERS.has(
     rawProvider as PayZapiUpiProvider,
@@ -77,12 +98,14 @@ export function getPayZapiEnvConfig(env: NodeJS.ProcessEnv = process.env): PayZa
     ? (rawProvider as PayZapiUpiProvider)
     : 'fampay';
 
+  const apiKeyIsValidFormat = apiKey.length >= 6 && !looksLikeUrl(apiKey);
+
   return {
-    apiKey,
+    apiKey: apiKeyIsValidFormat ? apiKey : '',
     webhookSecret,
     paymentProvider,
-    configured: apiKey.length >= 6,
-    webhookConfigured: webhookSecret.length >= 6,
+    configured: apiKeyIsValidFormat,
+    webhookConfigured: webhookSecret.length >= 6 && !looksLikeUrl(webhookSecret),
   };
 }
 
