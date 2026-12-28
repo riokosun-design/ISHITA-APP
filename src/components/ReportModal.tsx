@@ -87,7 +87,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
 
         {submitted ? (
           <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400 py-4 text-center">
-            Report logged. Thank you for helping keep ISHITA safe.
+            Report logged. Thank you for helping keep Rimi AI safe.
           </p>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-3.5">

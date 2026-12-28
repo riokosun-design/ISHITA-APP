@@ -64,7 +64,7 @@ export const OFFLINE_GGUF_CATALOG: GgufModelSpec[] = [
   {
     id: 'qwen2.5-0.5b-q4km',
     filename: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
-    displayName: 'Ishita Lite (0.5B)',
+    displayName: 'Rimi Lite (0.5B)',
     family: 'Qwen2.5',
     quantization: 'Q4_K_M',
     tier: '2gb',
@@ -84,7 +84,7 @@ export const OFFLINE_GGUF_CATALOG: GgufModelSpec[] = [
   {
     id: 'qwen3-0.6b-q4km',
     filename: 'Qwen3-0.6B-Q4_K_M.gguf',
-    displayName: 'Ishita Quick (0.6B)',
+    displayName: 'Rimi Quick (0.6B)',
     family: 'Qwen3',
     quantization: 'Q4_K_M',
     tier: '2gb',
@@ -125,7 +125,7 @@ export const OFFLINE_GGUF_CATALOG: GgufModelSpec[] = [
   {
     id: 'qwen2.5-1.5b-q4km',
     filename: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
-    displayName: 'Ishita Balanced (1.5B)',
+    displayName: 'Rimi Balanced (1.5B)',
     family: 'Qwen2.5',
     quantization: 'Q4_K_M',
     tier: '4gb',
@@ -185,7 +185,7 @@ export const OFFLINE_GGUF_CATALOG: GgufModelSpec[] = [
   {
     id: 'qwen2.5-3b-q4km',
     filename: 'qwen2.5-3b-instruct-q4_k_m.gguf',
-    displayName: 'Ishita Smart (3B)',
+    displayName: 'Rimi Smart (3B)',
     family: 'Qwen2.5',
     quantization: 'Q4_K_M',
     tier: '6gb',
@@ -267,7 +267,7 @@ export const OFFLINE_GGUF_CATALOG: GgufModelSpec[] = [
   {
     id: 'qwen2.5-7b-q4km',
     filename: 'Qwen2.5-7B-Instruct-Q4_K_M.gguf',
-    displayName: 'Ishita Pro (7B)',
+    displayName: 'Rimi Pro (7B)',
     family: 'Qwen2.5',
     quantization: 'Q4_K_M',
     tier: '12gb_plus',
@@ -287,7 +287,7 @@ export const OFFLINE_GGUF_CATALOG: GgufModelSpec[] = [
   {
     id: 'qwen3-8b-nonthinking-q4km',
     filename: 'Qwen3-8B-Q4_K_M.gguf',
-    displayName: 'Ishita Max (8B)',
+    displayName: 'Rimi Max (8B)',
     family: 'Qwen3',
     quantization: 'Q4_K_M',
     tier: '12gb_plus',

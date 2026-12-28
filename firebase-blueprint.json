@@ -206,6 +206,22 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["adminUid", "adminName", "action", "reason", "createdAt"]
+    },
+    "PaidPhoto": {
+      "title": "PaidPhoto",
+      "description": "Admin-managed extra hosted photo URLs that Ishita can send in chat as paid ₹10-₹299 unlockable cards.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "caption": { "type": "string", "maxLength": 180 },
+        "imageUrl": { "type": "string", "minLength": 8, "maxLength": 2048 },
+        "priceInr": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAtMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "imageUrl", "priceInr", "active", "createdAtMs", "updatedAt"]
     }
   },
   "firestore": {
@@ -248,6 +264,10 @@
     "/adminAudit/{logId}": {
       "schema": { "$ref": "#/entities/AdminAuditLog" },
       "description": "Immutable Super Admin moderation & privacy-gated chat inspection audit trail."
+    },
+    "/paidPhotos/{photoId}": {
+      "schema": { "$ref": "#/entities/PaidPhoto" },
+      "description": "Admin-managed hosted photo catalog for unlockable in-chat photos (public read for catalog sync, Super Admin write only)."
     }
   }
 }

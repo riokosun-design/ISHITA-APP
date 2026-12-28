@@ -63,7 +63,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <span className="flex items-center gap-3.5">
           <Smartphone className="w-4 h-4 text-rose-500 shrink-0" />
           <span className="text-left">
-            <span className="block text-sm font-medium">Install ISHITA on Home Screen</span>
+            <span className="block text-sm font-medium">Install Rimi AI on Home Screen</span>
             <span className="block text-xs text-zinc-500 dark:text-zinc-400">
               {canInstall
                 ? 'One tap install for instant full-screen app & push alerts'
@@ -82,7 +82,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           <Bell className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
           <span>
             Tap your browser&apos;s menu (⋮ on Chrome Android or Share → Add to Home Screen on iOS)
-            to install ISHITA on your device.
+            to install Rimi AI on your device.
           </span>
         </div>
       )}

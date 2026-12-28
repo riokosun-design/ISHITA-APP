@@ -240,7 +240,7 @@ export const OfflineAiModal: React.FC<OfflineAiModalProps> = ({
                     </div>
                     <p className="text-[11px] text-emerald-800/80 dark:text-emerald-200/80 mt-0.5">
                       {engine.offlineModeEnabled
-                        ? 'Ishita will reply inside the app using your phone — no data needed.'
+                        ? 'Rimi will reply inside the app using your phone — no data needed.'
                         : 'Switch ON to chat directly on your phone without internet.'}
                     </p>
                   </div>
@@ -469,7 +469,7 @@ export const OfflineAiModal: React.FC<OfflineAiModalProps> = ({
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                                     {isInstalling
-                                      ? 'Fitting AI inside Ishita...'
+                                      ? 'Fitting AI inside Rimi AI...'
                                       : 'Saving weights to OPFS...'}
                                   </span>
                                   {!isInstalling && speedLabel && (
@@ -505,7 +505,7 @@ export const OfflineAiModal: React.FC<OfflineAiModalProps> = ({
                       {justInstalledModel?.id === model.id && !isDownloadingThis && isActive && (
                         <div className="mt-3 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>Fitted inside Ishita! Ready to chat offline.</span>
+                          <span>Fitted inside Rimi AI! Ready to chat offline.</span>
                         </div>
                       )}
 

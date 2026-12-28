@@ -11,7 +11,7 @@ import {
 } from '../engine/finopsConfig.ts';
 import type { ServerFinOpsStore } from './finopsStore.ts';
 
-export type PayZapiProductType = 'subscription' | 'voice_pack' | 'gift' | 'coins';
+export type PayZapiProductType = 'subscription' | 'voice_pack' | 'gift' | 'coins' | 'paid_photo';
 export type PayZapiUpiProvider = 'fampay' | 'paytm' | 'bharatpe';
 export type PayZapiOrderStatus = 'pending' | 'completed' | 'expired' | 'failed';
 
@@ -33,6 +33,7 @@ export interface PayZapiOrderRecord {
   utr: string | null;
   grantedCoins: number;
   grantedDescription: string | null;
+  unlockedPhotoUrl?: string | null;
   createdAt: number;
   expiresAt: number;
   completedAt: number | null;
@@ -508,6 +509,26 @@ export class PayZapiOrderManager {
       };
     }
 
+    if (order.productType === 'paid_photo') {
+      order.status = 'completed';
+      order.utr = cleanUtr;
+      order.completedAt = now;
+      order.grantedDescription = `Unlocked "${order.itemName}" photo via PayZapi UPI`;
+      if (cleanUtr) {
+        this.state.seenUtrs[cleanUtr] = order.clientOrderId;
+      }
+      this.save();
+      return {
+        ok: true,
+        order,
+        snapshot: params.finopsStore.getMonetizationSnapshot({
+          userId: order.userId,
+          regionCode: order.regionCode,
+          now,
+        }),
+      };
+    }
+
     // Grant subscription / voice_pack / gift via authoritative FinOps Store
     const grantToken = `payzapi_${order.payzapiOrderId || order.clientOrderId}`;
     const granted = params.finopsStore.verifyAndGrantPurchase({
@@ -557,6 +578,11 @@ export class PayZapiOrderManager {
     customerEmail?: string;
     redirectUrl?: string;
     finopsStore: ServerFinOpsStore;
+    paidPhotoOverride?: {
+      id: string;
+      title: string;
+      priceInr: number;
+    };
     fetchImpl?: typeof fetch;
     env?: NodeJS.ProcessEnv;
   }): Promise<{
@@ -581,11 +607,21 @@ export class PayZapiOrderManager {
       displayName: params.customerName,
     });
 
-    const product = resolveAuthoritativePayZapiProduct({
-      productType: params.productType,
-      sku: params.sku,
-      isFoundingUser: user.isFoundingUser,
-    });
+    const product =
+      params.productType === 'paid_photo'
+        ? params.paidPhotoOverride
+          ? {
+              ok: true,
+              sku: params.paidPhotoOverride.id,
+              itemName: params.paidPhotoOverride.title,
+              amountInr: params.paidPhotoOverride.priceInr,
+            }
+          : { ok: false, error: 'Selected paid photo was not found.' }
+        : resolveAuthoritativePayZapiProduct({
+            productType: params.productType,
+            sku: params.sku,
+            isFoundingUser: user.isFoundingUser,
+          });
     if (!product.ok || !product.amountInr || !product.sku || !product.itemName) {
       return { ok: false, code: 'INVALID_SKU', error: product.error || 'Invalid product SKU.' };
     }

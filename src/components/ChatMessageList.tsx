@@ -8,12 +8,14 @@ import {
   Copy,
   CornerUpLeft,
   Flag,
+  Lock,
   MoreHorizontal,
   PlayCircle,
   SmilePlus,
   Sparkles,
   Trash2,
   Undo2,
+  Unlock,
 } from 'lucide-react';
 import { GIFT_CATALOG, REACTION_EMOJIS, TARA_AVATAR_URL } from '../data/catalog';
 import {
@@ -48,11 +50,13 @@ interface ChatMessageListProps {
   getVoicePlaybackTelemetry?: () => VoicePlaybackTelemetry | null;
   ribbonRef?: React.RefObject<HTMLDivElement | null>;
   onOpenPhoto?: (url: string, title: string, subtitle?: string) => void;
+  onUnlockPaidPhoto?: (msg: ChatMessage) => void;
 }
 
 const SWIPE_REPLY_THRESHOLD = 48;
 const SWIPE_MAX_OFFSET = 72;
-const LONG_PRESS_MS = 420;
+const LONG_PRESS_MS = 400;
+const ACTION_GUARD_MS = 650;
 
 function formatTime(ms: number): string {
   const d = new Date(ms);
@@ -120,6 +124,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
     getVoicePlaybackTelemetry,
     ribbonRef,
     onOpenPhoto,
+    onUnlockPaidPhoto,
   }) => {
     const effectiveAvatar = avatarUrl || TARA_AVATAR_URL;
     const containerRef = useRef<HTMLDivElement>(null);
@@ -134,11 +139,22 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
 
     const longPressTimerRef = useRef<number | null>(null);
     const gestureRef = useRef<GestureState | null>(null);
+    const openedAtRef = useRef<number>(0);
     const prevCountRef = useRef(messages.length);
     const showScrollBottomRef = useRef(false);
     const prevReactionsRef = useRef<Map<string, string | null> | null>(null);
     const burstSeedCounterRef = useRef(1);
     const burstTimersRef = useRef<Set<number>>(new Set());
+
+    // Close action sheet cleanly with Escape on desktop
+    useEffect(() => {
+      if (!activeActionMsgId) return;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') setActiveActionMsgId(null);
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }, [activeActionMsgId]);
 
     // Emit floating particle bursts whenever a reaction emoji pill is added or changed on Ishita's messages
     useEffect(() => {
@@ -259,6 +275,16 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
       }
     };
 
+    const openActionMenu = (msgId: string) => {
+      openedAtRef.current = Date.now();
+      setActiveActionMsgId(msgId);
+    };
+
+    const closeActionMenu = (respectGuard = false) => {
+      if (respectGuard && Date.now() - openedAtRef.current < ACTION_GUARD_MS) return;
+      setActiveActionMsgId(null);
+    };
+
     const handleBubblePointerDown = (e: React.PointerEvent<HTMLDivElement>, msgId: string) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       const target = e.target as HTMLElement | null;
@@ -281,7 +307,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
         if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
           navigator.vibrate(14);
         }
-        setActiveActionMsgId(msgId);
+        openActionMenu(msgId);
         gestureRef.current = null;
       }, LONG_PRESS_MS);
     };
@@ -294,12 +320,13 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
       const dy = e.clientY - g.startY;
 
       if (!g.swiping) {
-        if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+        // Slightly higher jitter tolerance so natural thumb tremor on Android never cancels long-press
+        if (Math.abs(dy) > 16 && Math.abs(dy) >= Math.abs(dx)) {
           cancelLongPress();
           gestureRef.current = null;
           return;
         }
-        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.15) {
           g.swiping = true;
           cancelLongPress();
           if (activeActionMsgId) setActiveActionMsgId(null);
@@ -365,7 +392,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
           data-testid="message-feed"
           className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-6 pt-3 pb-5"
           onClick={() => {
-            if (activeActionMsgId) setActiveActionMsgId(null);
+            closeActionMenu(true);
           }}
         >
           <div className="max-w-3xl mx-auto flex flex-col">
@@ -403,7 +430,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
                   <div
                     data-testid={`msg-${msg.sender}`}
                     data-status={msg.status}
-                    className={`group relative flex flex-col w-full touch-pan-y select-none ${
+                    className={`group relative flex flex-col w-full touch-pan-y select-none [-webkit-touch-callout:none] [-webkit-user-select:none] ${
                       isUser ? 'items-end' : 'items-start'
                     } ${isFirstInGroup ? 'mt-3 first:mt-0' : 'mt-1'} ${
                       reactions.length > 0 ? 'mb-2.5' : ''
@@ -414,8 +441,14 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
                     onPointerCancel={() => finishBubbleGesture(msg)}
                     onContextMenu={(e) => {
                       e.preventDefault();
+                      e.stopPropagation();
                       cancelLongPress();
-                      setActiveActionMsgId(actionsOpen ? null : msg.id);
+                      // Android WebView fires contextmenu ~80ms after the 400ms long-press timer;
+                      // NEVER toggle the menu closed during that duplicate event!
+                      if (Date.now() - openedAtRef.current < ACTION_GUARD_MS) {
+                        return;
+                      }
+                      openActionMenu(msg.id);
                     }}
                   >
                     {/* WhatsApp Swipe-to-Reply Floating Indicator */}
@@ -510,6 +543,87 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
                           </button>
                         )}
 
+                        {/* Optional Paid Photo Card (Locked frosted preview hides real URL until verified PayZapi unlock) */}
+                        {msg.paidPhotoId && (
+                          msg.paidPhotoUrl ? (
+                            <button
+                              type="button"
+                              data-testid="unlocked-paid-photo-card"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenPhoto?.(
+                                  msg.paidPhotoUrl!,
+                                  msg.paidPhotoTitle || 'Special Photo',
+                                  msg.paidPhotoCaption || 'Unlocked Photo',
+                                );
+                              }}
+                              className="mb-1.5 rounded-2xl overflow-hidden border border-emerald-500/40 bg-white dark:bg-[#262629] w-60 shadow-sm text-left cursor-zoom-in self-start"
+                            >
+                              <div className="relative">
+                                <img
+                                  src={msg.paidPhotoUrl}
+                                  alt={msg.paidPhotoTitle || 'Unlocked photo'}
+                                  referrerPolicy="no-referrer"
+                                  onLoad={() => {
+                                    if (isFreshMsg) {
+                                      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+                                    }
+                                  }}
+                                  className="w-full h-52 object-cover"
+                                />
+                                <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-emerald-600/90 text-white text-[10px] font-semibold flex items-center gap-1">
+                                  <Unlock className="w-2.5 h-2.5" />
+                                  Unlocked
+                                </span>
+                              </div>
+                              <div className="px-3 py-2">
+                                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                                  {msg.paidPhotoTitle || 'Special Photo'}
+                                </div>
+                                {msg.paidPhotoCaption && (
+                                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-2 mt-0.5">
+                                    {msg.paidPhotoCaption}
+                                  </div>
+                                )}
+                              </div>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid="locked-paid-photo-card"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onUnlockPaidPhoto?.(msg);
+                              }}
+                              className="mb-1.5 rounded-2xl overflow-hidden border border-rose-500/35 bg-gradient-to-br from-[#2d1220] via-[#1c101b] to-[#141016] w-60 shadow-md text-left cursor-pointer self-start group transition-transform active:scale-[0.98]"
+                            >
+                              <div className="relative h-48 flex flex-col items-center justify-center px-4 text-center overflow-hidden">
+                                <div
+                                  aria-hidden="true"
+                                  className="absolute -top-10 -left-10 w-36 h-36 rounded-full bg-rose-500/25 blur-2xl pointer-events-none"
+                                />
+                                <div
+                                  aria-hidden="true"
+                                  className="absolute -bottom-10 -right-10 w-36 h-36 rounded-full bg-amber-400/20 blur-2xl pointer-events-none"
+                                />
+                                <div className="relative w-12 h-12 rounded-2xl bg-white/10 border border-white/20 backdrop-blur-md flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform">
+                                  <Lock className="w-5 h-5 text-rose-200" />
+                                </div>
+                                <div className="relative text-sm font-semibold text-white truncate max-w-full">
+                                  {msg.paidPhotoTitle || 'Special Photo'}
+                                </div>
+                                <div className="relative text-[11px] text-rose-100/75 mt-0.5">
+                                  Private gallery photo
+                                </div>
+                                <div className="relative mt-3 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5">
+                                  <Sparkles className="w-3 h-3" />
+                                  Unlock · ₹{msg.paidPhotoPriceInr ?? 25}
+                                </div>
+                              </div>
+                            </button>
+                          )
+                        )}
+
                         {/* WhatsApp-Exact Bubble (normal tap does NOT open popup; long-press / right-click / swipe only) */}
                         <div
                           data-testid="msg-bubble"
@@ -588,7 +702,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
                               aria-label={`More actions for ${isUser ? 'your' : personaName + "'s"} message`}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setActiveActionMsgId(actionsOpen ? null : msg.id);
+                                if (actionsOpen) closeActionMenu(false);
+                                else openActionMenu(msg.id);
                               }}
                               className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 cursor-pointer"
                             >
@@ -599,7 +714,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
                               aria-label="React to message"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setActiveActionMsgId(actionsOpen ? null : msg.id);
+                                if (actionsOpen) closeActionMenu(false);
+                                else openActionMenu(msg.id);
                               }}
                               className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 cursor-pointer"
                             >
@@ -726,7 +842,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
                                 aria-label={`Reactions: ${reactions.join(' ')}. Tap to change reaction`}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setActiveActionMsgId(actionsOpen ? null : msg.id);
+                                  if (actionsOpen) closeActionMenu(false);
+                                  else openActionMenu(msg.id);
                                 }}
                                 className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-white dark:bg-[#1a1a1c] border border-zinc-200 dark:border-zinc-700 text-xs shadow-xs hover:scale-105 active:scale-95 transition-transform cursor-pointer"
                               >
@@ -772,129 +889,6 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
                           </div>
                         )}
 
-                        {/* Long-Press / Right-Click Floating Popup: Reactions + Reply / Copy / Unsend / Delete / Notifications */}
-                        <AnimatePresence>
-                          {actionsOpen && (
-                            <motion.div
-                              initial={{ opacity: 0, scale: 0.9, y: -6 }}
-                              animate={{ opacity: 1, scale: 1, y: 0 }}
-                              exit={{ opacity: 0, scale: 0.9, y: -6 }}
-                              transition={{ type: 'spring', stiffness: 520, damping: 32 }}
-                              onClick={(e) => e.stopPropagation()}
-                              data-testid="msg-action-popup"
-                              className={`mt-1.5 flex flex-col gap-1.5 z-30 ${
-                                isUser ? 'items-end self-end' : 'items-start self-start'
-                              }`}
-                            >
-                              {/* Emoji Quick-Reaction Strip */}
-                              <div className="flex items-center gap-0.5 px-2 py-1 rounded-full bg-white dark:bg-[#1c1c1f] border border-zinc-200 dark:border-zinc-700/90 shadow-lg">
-                                {REACTION_EMOJIS.map((emoji) => (
-                                  <button
-                                    key={emoji}
-                                    type="button"
-                                    aria-label={`React ${emoji}`}
-                                    onClick={() => {
-                                      onReactToMessage(msg.id, emoji);
-                                      setActiveActionMsgId(null);
-                                    }}
-                                    className="w-8 h-8 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-90 transition-transform flex items-center justify-center text-base cursor-pointer"
-                                  >
-                                    {emoji}
-                                  </button>
-                                ))}
-                              </div>
-
-                              {/* Vertical Action Menu */}
-                              <div className="min-w-[192px] rounded-2xl overflow-hidden bg-white dark:bg-[#1c1c1f] border border-zinc-200 dark:border-zinc-700/90 shadow-xl divide-y divide-zinc-100 dark:divide-zinc-800">
-                                <button
-                                  type="button"
-                                  data-testid="msg-action-reply"
-                                  aria-label="Reply to message"
-                                  onClick={() => {
-                                    onReplyToMessage(msg);
-                                    setActiveActionMsgId(null);
-                                  }}
-                                  className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80 flex items-center justify-between gap-3 cursor-pointer"
-                                >
-                                  <span>Reply</span>
-                                  <CornerUpLeft className="w-4 h-4 text-zinc-400" />
-                                </button>
-
-                                <button
-                                  type="button"
-                                  data-testid="msg-action-copy"
-                                  aria-label="Copy message"
-                                  onClick={() => void handleCopy(msg)}
-                                  className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80 flex items-center justify-between gap-3 cursor-pointer"
-                                >
-                                  <span>{copiedMsgId === msg.id ? 'Copied!' : 'Copy'}</span>
-                                  <Copy className="w-4 h-4 text-zinc-400" />
-                                </button>
-
-                                {isUser && (
-                                  <button
-                                    type="button"
-                                    data-testid="msg-action-unsend"
-                                    aria-label="Unsend message"
-                                    onClick={() => {
-                                      setActiveActionMsgId(null);
-                                      onUnsendMessage(msg);
-                                    }}
-                                    className="w-full px-3.5 py-2.5 text-left text-[13px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center justify-between gap-3 cursor-pointer"
-                                  >
-                                    <span>Unsend</span>
-                                    <Undo2 className="w-4 h-4" />
-                                  </button>
-                                )}
-
-                                <button
-                                  type="button"
-                                  data-testid="msg-action-delete-for-me"
-                                  aria-label="Delete message for you"
-                                  onClick={() => {
-                                    setActiveActionMsgId(null);
-                                    onDeleteForMe(msg);
-                                  }}
-                                  className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80 flex items-center justify-between gap-3 cursor-pointer"
-                                >
-                                  <span>Delete for you</span>
-                                  <Trash2 className="w-4 h-4 text-zinc-400" />
-                                </button>
-
-                                {onOpenNotificationSettings && (
-                                  <button
-                                    type="button"
-                                    data-testid="msg-action-notifications"
-                                    aria-label="Notification settings"
-                                    onClick={() => {
-                                      setActiveActionMsgId(null);
-                                      onOpenNotificationSettings();
-                                    }}
-                                    className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80 flex items-center justify-between gap-3 cursor-pointer"
-                                  >
-                                    <span>Notifications</span>
-                                    <Bell className="w-4 h-4 text-zinc-400" />
-                                  </button>
-                                )}
-
-                                {!isUser && (
-                                  <button
-                                    type="button"
-                                    aria-label="Report message"
-                                    onClick={() => {
-                                      setActiveActionMsgId(null);
-                                      onReportMessage(msg);
-                                    }}
-                                    className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80 flex items-center justify-between gap-3 cursor-pointer"
-                                  >
-                                    <span>Report</span>
-                                    <Flag className="w-4 h-4 text-zinc-400" />
-                                  </button>
-                                )}
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
                       </div>
                     </div>
                   </div>
@@ -958,6 +952,163 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
               )}
             </motion.button>
           )}
+        </AnimatePresence>
+        {/* Fixed Non-Clipping Long-Press / Right-Click Action Overlay (WhatsApp-style) */}
+        <AnimatePresence>
+          {(() => {
+            const actionMsg = activeActionMsgId
+              ? messages.find((m) => m.id === activeActionMsgId) || null
+              : null;
+            if (!actionMsg) return null;
+            const actionIsUser = actionMsg.sender === 'user';
+            return (
+              <motion.div
+                key={`action-overlay-${actionMsg.id}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                onClick={() => closeActionMenu(true)}
+                onContextMenu={(e) => e.preventDefault()}
+                className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-end sm:justify-center p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] select-none [-webkit-touch-callout:none]"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.92, y: 18 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.92, y: 18 }}
+                  transition={{ type: 'spring', stiffness: 520, damping: 34 }}
+                  onClick={(e) => e.stopPropagation()}
+                  data-testid="msg-action-popup"
+                  className="w-full max-w-[300px] flex flex-col items-center gap-2.5"
+                >
+                  {/* Selected Message Preview */}
+                  <div
+                    className={`w-full rounded-2xl px-3.5 py-2.5 text-[13px] leading-snug line-clamp-3 shadow-lg border ${
+                      actionIsUser
+                        ? 'bg-[#6b1530] border-rose-400/25 text-white'
+                        : 'bg-[#262629] border-zinc-700/80 text-zinc-100'
+                    }`}
+                  >
+                    {actionMsg.text}
+                  </div>
+
+                  {/* Emoji Quick-Reaction Strip */}
+                  <div className="w-full flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-full bg-white dark:bg-[#1c1c1f] border border-zinc-200 dark:border-zinc-700/90 shadow-xl">
+                    {REACTION_EMOJIS.map((emoji) => {
+                      const activeReaction = actionMsg.reactionUser === emoji;
+                      return (
+                        <button
+                          key={emoji}
+                          type="button"
+                          aria-label={`React ${emoji}`}
+                          onClick={() => {
+                            onReactToMessage(actionMsg.id, emoji);
+                            setActiveActionMsgId(null);
+                          }}
+                          className={`w-10 h-10 rounded-full flex items-center justify-center text-xl active:scale-90 transition-transform touch-manipulation cursor-pointer ${
+                            activeReaction
+                              ? 'bg-rose-500/20 ring-1 ring-rose-500/50 scale-110'
+                              : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                          }`}
+                        >
+                          {emoji}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Vertical Action Menu */}
+                  <div className="w-full rounded-2xl overflow-hidden bg-white dark:bg-[#1c1c1f] border border-zinc-200 dark:border-zinc-700/90 shadow-2xl divide-y divide-zinc-100 dark:divide-zinc-800">
+                    <button
+                      type="button"
+                      data-testid="msg-action-reply"
+                      aria-label="Reply to message"
+                      onClick={() => {
+                        onReplyToMessage(actionMsg);
+                        setActiveActionMsgId(null);
+                      }}
+                      className="w-full px-4 py-3 text-left text-[14px] font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80 active:bg-zinc-200/80 dark:active:bg-zinc-700/80 flex items-center justify-between gap-3 touch-manipulation cursor-pointer"
+                    >
+                      <span>Reply</span>
+                      <CornerUpLeft className="w-4 h-4 text-zinc-400" />
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="msg-action-copy"
+                      aria-label="Copy message"
+                      onClick={() => void handleCopy(actionMsg)}
+                      className="w-full px-4 py-3 text-left text-[14px] font-medium text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80 active:bg-zinc-200/80 dark:active:bg-zinc-700/80 flex items-center justify-between gap-3 touch-manipulation cursor-pointer"
+                    >
+                      <span>{copiedMsgId === actionMsg.id ? 'Copied!' : 'Copy'}</span>
+                      <Copy className="w-4 h-4 text-zinc-400" />
+                    </button>
+
+                    {actionIsUser && (
+                      <button
+                        type="button"
+                        data-testid="msg-action-unsend"
+                        aria-label="Unsend message"
+                        onClick={() => {
+                          setActiveActionMsgId(null);
+                          onUnsendMessage(actionMsg);
+                        }}
+                        className="w-full px-4 py-3 text-left text-[14px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 active:bg-rose-100 dark:active:bg-rose-500/20 flex items-center justify-between gap-3 touch-manipulation cursor-pointer"
+                      >
+                        <span>Unsend</span>
+                        <Undo2 className="w-4 h-4" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      data-testid="msg-action-delete-for-me"
+                      aria-label="Delete message for you"
+                      onClick={() => {
+                        setActiveActionMsgId(null);
+                        onDeleteForMe(actionMsg);
+                      }}
+                      className="w-full px-4 py-3 text-left text-[14px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80 active:bg-zinc-200/80 dark:active:bg-zinc-700/80 flex items-center justify-between gap-3 touch-manipulation cursor-pointer"
+                    >
+                      <span>Delete for you</span>
+                      <Trash2 className="w-4 h-4 text-zinc-400" />
+                    </button>
+
+                    {onOpenNotificationSettings && (
+                      <button
+                        type="button"
+                        data-testid="msg-action-notifications"
+                        aria-label="Notification settings"
+                        onClick={() => {
+                          setActiveActionMsgId(null);
+                          onOpenNotificationSettings();
+                        }}
+                        className="w-full px-4 py-3 text-left text-[14px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80 active:bg-zinc-200/80 dark:active:bg-zinc-700/80 flex items-center justify-between gap-3 touch-manipulation cursor-pointer"
+                      >
+                        <span>Notifications</span>
+                        <Bell className="w-4 h-4 text-zinc-400" />
+                      </button>
+                    )}
+
+                    {!actionIsUser && (
+                      <button
+                        type="button"
+                        aria-label="Report message"
+                        onClick={() => {
+                          setActiveActionMsgId(null);
+                          onReportMessage(actionMsg);
+                        }}
+                        className="w-full px-4 py-3 text-left text-[14px] font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80 active:bg-zinc-200/80 dark:active:bg-zinc-700/80 flex items-center justify-between gap-3 touch-manipulation cursor-pointer"
+                      >
+                        <span>Report</span>
+                        <Flag className="w-4 h-4 text-zinc-400" />
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
+              </motion.div>
+            );
+          })()}
         </AnimatePresence>
       </div>
     );

@@ -1,22 +1,25 @@
 {
   "appId": "com.ishita.companion",
-  "appName": "ISHITA",
+  "appName": "Rimi AI",
   "webDir": "dist",
+  "backgroundColor": "#141416",
   "server": {
     "androidScheme": "https"
   },
   "android": {
     "allowMixedContent": false,
     "captureInput": true,
-    "webContentsDebuggingEnabled": false
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#141416"
   },
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_stat_ishita",
-      "iconColor": "#e11d48"
+      "iconColor": "#9333ea"
     },
     "StatusBar": {
-      "overlaysWebView": true,
+      "overlaysWebView": false,
+      "backgroundColor": "#141416",
       "style": "DARK"
     },
     "Keyboard": {

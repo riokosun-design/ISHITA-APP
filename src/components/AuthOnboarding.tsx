@@ -89,7 +89,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
   const handleNextFromStep1 = () => {
     if (!trimmedName) {
-      setValidationError('Please enter your name so Ishita knows what to call you.');
+      setValidationError('Please enter your name so Rimi knows what to call you.');
       return;
     }
     goToStep(2);
@@ -97,7 +97,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
   const handleNextFromStep2 = () => {
     if (!isAdult) {
-      setValidationError('You must be 18 or older to join ISHITA.');
+      setValidationError('You must be 18 or older to join Rimi AI.');
       return;
     }
     if (!ageConfirmed) {
@@ -167,24 +167,16 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2.5">
               <div className="relative">
-                {!imgFailed ? (
-                  <img
-                    src={effectiveAvatar}
-                    alt="Ishita"
-                    referrerPolicy="no-referrer"
-                    onError={() => setImgFailed(true)}
-                    className="w-9 h-9 rounded-full object-cover border-2 border-rose-500/40"
-                  />
-                ) : (
-                  <div className="w-9 h-9 rounded-full bg-rose-600 text-white flex items-center justify-center font-display font-semibold">
-                    I
-                  </div>
-                )}
+                <img
+                  src="/remi-logo.png"
+                  alt="Rimi AI"
+                  className="w-9 h-9 rounded-xl object-cover ring-1 ring-purple-500/45 shadow-sm"
+                />
                 <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-zinc-50 dark:ring-[#111113]" />
               </div>
               <div>
                 <span className="font-display font-semibold tracking-tight text-sm text-zinc-900 dark:text-zinc-100 block leading-none">
-                  ISHITA
+                  Rimi AI
                 </span>
                 <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
                   Step {step} of {TOTAL_STEPS}
@@ -244,14 +236,14 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                           {!imgFailed ? (
                             <img
                               src={effectiveAvatar}
-                              alt="Ishita"
+                              alt="Rimi"
                               referrerPolicy="no-referrer"
                               onError={() => setImgFailed(true)}
                               className="w-full h-full rounded-full object-cover"
                             />
                           ) : (
                             <div className="w-full h-full rounded-full bg-zinc-900 text-white flex items-center justify-center text-2xl font-display font-semibold">
-                              I
+                              R
                             </div>
                           )}
                         </div>
@@ -264,7 +256,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-2xl rounded-tl-sm bg-zinc-100 dark:bg-[#26262b] text-xs text-zinc-700 dark:text-zinc-200 border border-zinc-200/70 dark:border-zinc-700/60"
                       >
                         <Sparkles className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                        <span>Hey! I&apos;m Ishita — what should I call you?</span>
+                        <span>Hey! I&apos;m Rimi — what should I call you?</span>
                       </motion.div>
                     </div>
 
@@ -342,7 +334,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                         When&apos;s your birthday, {displayName}?
                       </h1>
                       <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-                        ISHITA is strictly for adults (18+). She&apos;ll also remember your birthday.
+                        Rimi AI is strictly for adults (18+). She&apos;ll also remember your birthday.
                       </p>
                     </div>
 
@@ -401,7 +393,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                           className="mt-0.5 h-4 w-4 rounded border-zinc-300 dark:border-zinc-700 accent-rose-600"
                         />
                         <span className="leading-relaxed">
-                          I confirm I am at least 18 years old and understand ISHITA is an AI companion with built-in safety guardrails.
+                          I confirm I am at least 18 years old and understand Rimi AI is an AI companion with built-in safety guardrails.
                         </span>
                       </label>
                     </div>
@@ -447,7 +439,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                         Pick your texting vibe
                       </h1>
                       <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-                        Choose how Ishita naturally chats and talks on calls with you.
+                        Choose how Rimi naturally chats and talks on calls with you.
                       </p>
                     </div>
 
@@ -456,13 +448,13 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                       <div className="flex items-start gap-2.5">
                         <img
                           src={effectiveAvatar}
-                          alt="Ishita"
+                          alt="Rimi"
                           referrerPolicy="no-referrer"
                           className="w-7 h-7 rounded-full object-cover shrink-0 mt-0.5"
                         />
                         <div className="min-w-0 flex-1">
                           <div className="text-[11px] font-medium text-rose-600 dark:text-rose-400 mb-0.5">
-                            Ishita · {selectedLangObj.label}
+                            Rimi · {selectedLangObj.label}
                           </div>
                           <AnimatePresence mode="wait">
                             <motion.p
@@ -549,14 +541,14 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                         {!imgFailed ? (
                           <img
                             src={effectiveAvatar}
-                            alt="Ishita"
+                            alt="Rimi"
                             referrerPolicy="no-referrer"
                             onError={() => setImgFailed(true)}
                             className="w-full h-full rounded-full object-cover"
                           />
                         ) : (
                           <div className="w-full h-full rounded-full bg-zinc-900 text-white flex items-center justify-center text-3xl font-display font-semibold">
-                            I
+                            R
                           </div>
                         )}
                       </div>
@@ -564,7 +556,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
                     <div>
                       <h1 className="text-2xl font-display font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-                        Ishita is ready for you, {displayName}
+                        Rimi is ready for you, {displayName}
                       </h1>
                       <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1.5">
                         Sign in to sync your chats, memories, and bond level across devices.

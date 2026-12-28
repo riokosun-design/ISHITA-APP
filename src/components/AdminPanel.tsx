@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { ISHITA_PHOTOS, TARA_AVATAR_URL } from '../data/catalog';
+import { AdminPaidPhotosTab } from './AdminPaidPhotosTab';
 import { apiUrl } from '../lib/apiBase';
 import {
   computeAdminMetrics,
@@ -59,7 +60,7 @@ interface AdminPanelProps {
   onShowNotice: (msg: string) => void;
 }
 
-type AdminTab = 'overview' | 'users' | 'safety' | 'avatar' | 'audit';
+type AdminTab = 'overview' | 'users' | 'safety' | 'avatar' | 'photos' | 'audit';
 type UserFilter =
   | 'all'
   | 'active'
@@ -429,7 +430,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       const compressed = await compressImageFileToDataUrl(file);
       setConfigDraft((prev) => ({ ...prev, avatarUrl: compressed }));
-      onShowNotice('Image ready — click Save & Apply to update Ishita everywhere.');
+      onShowNotice('Image ready — click Save & Apply to update Rimi everywhere.');
     } catch {
       onShowNotice('Could not process that image. Please try another photo.');
     } finally {
@@ -484,7 +485,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     { id: 'users', label: 'Users & Chats', icon: <Users className="w-4 h-4" />, count: metrics.totalUsers },
     { id: 'safety', label: 'Safety Radar', icon: <ShieldAlert className="w-4 h-4" />, count: openFlagsCount || undefined },
     { id: 'avatar', label: 'AI Avatar & Policy', icon: <ImageIcon className="w-4 h-4" /> },
-    { id: 'audit', label: 'System & Audit', icon: <Lock className="w-4 h-4" /> },
+    { id: 'photos', label: 'Paid Photos', icon: <Lock className="w-4 h-4" /> },
+    { id: 'audit', label: 'System & Audit', icon: <ShieldCheck className="w-4 h-4" /> },
   ];
 
   return (
@@ -506,7 +508,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </button>
           <div className="min-w-0 flex items-center gap-2 text-sm">
             <span className="font-display font-semibold tracking-tight whitespace-nowrap">
-              ISHITA Admin
+              Rimi AI Admin
             </span>
             <span className="text-zinc-400" aria-hidden="true">/</span>
             <span className="text-zinc-500 dark:text-zinc-400 truncate capitalize">
@@ -1371,6 +1373,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </section>
                 </div>
               </>
+            )}
+
+            {/* TAB 4B: PAID PHOTO LIBRARY */}
+            {tab === 'photos' && (
+              <AdminPaidPhotosTab
+                currentUser={currentUser}
+                isFirebaseSynced={isFirebaseSynced}
+                onShowNotice={onShowNotice}
+              />
             )}
 
             {/* TAB 5: SYSTEM HEALTH & IMMUTABLE AUDIT LOG */}

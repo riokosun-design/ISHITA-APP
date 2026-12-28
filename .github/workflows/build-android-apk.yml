@@ -1,4 +1,4 @@
-name: Build Android APK (ISHITA)
+name: Build Android APK (Rimi AI)
 
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ on:
 
 jobs:
   build-apk:
-    name: Build ISHITA Android APK
+    name: Build Rimi AI Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -172,12 +172,12 @@ jobs:
           print("Patched AndroidManifest.xml and generated strict network_security_config.xml successfully.")
           EOF
 
-      - name: Enable true Android Edge-to-Edge Full-Screen UI (transparent status & nav bars)
+      - name: Configure safe Android system bars & insets (prevent status/nav overlap)
         run: |
           python3 - <<'EOF'
           from pathlib import Path
 
-          # 1. styles.xml: transparent status bar & nav bar, dark window bg, notch cutout shortEdges
+          # 1. styles.xml: solid dark status & nav bars matching app theme so WebView never overlaps system chrome
           styles_path = Path("android/app/src/main/res/values/styles.xml")
           styles_xml = (
               '<?xml version="1.0" encoding="utf-8"?>\n'
@@ -185,14 +185,14 @@ jobs:
               '    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">\n'
               '        <item name="colorPrimary">#141416</item>\n'
               '        <item name="colorPrimaryDark">#141416</item>\n'
-              '        <item name="colorAccent">#e11d48</item>\n'
+              '        <item name="colorAccent">#9333ea</item>\n'
               '        <item name="android:windowBackground">#141416</item>\n'
-              '        <item name="android:statusBarColor">@android:color/transparent</item>\n'
-              '        <item name="android:navigationBarColor">@android:color/transparent</item>\n'
+              '        <item name="android:statusBarColor">#141416</item>\n'
+              '        <item name="android:navigationBarColor">#141416</item>\n'
               '        <item name="android:windowLightStatusBar">false</item>\n'
               '        <item name="android:windowLightNavigationBar">false</item>\n'
-              '        <item name="android:enforceNavigationBarContrast">false</item>\n'
-              '        <item name="android:enforceStatusBarContrast">false</item>\n'
+              '        <item name="android:windowDrawsSystemBarBackgrounds">true</item>\n'
+              '        <item name="android:fitsSystemWindows">true</item>\n'
               '        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n'
               '    </style>\n'
               '    <style name="AppTheme.NoActionBar" parent="AppTheme">\n'
@@ -201,23 +201,24 @@ jobs:
               '        <item name="android:windowBackground">#141416</item>\n'
               '    </style>\n'
               '    <style name="AppTheme.NoActionBarLaunch" parent="AppTheme.NoActionBar">\n'
-              '        <item name="android:background">#0c0214</item>\n'
+              '        <item name="android:background">#0b0314</item>\n'
               '    </style>\n'
               '</resources>\n'
           )
           styles_path.write_text(styles_xml, encoding="utf-8")
 
-          # 2. ic_launcher_background.xml: deep obsidian purple matching the new ISHITA logo
+          # 2. ic_launcher_background.xml: deep obsidian purple matching the new Rimi AI logo
           bg_path = Path("android/app/src/main/res/values/ic_launcher_background.xml")
           bg_path.write_text(
               '<?xml version="1.0" encoding="utf-8"?>\n'
               '<resources>\n'
-              '    <color name="ic_launcher_background">#0c0214</color>\n'
+              '    <color name="ic_launcher_background">#0b0314</color>\n'
               '</resources>\n',
               encoding="utf-8",
           )
 
-          # 3. MainActivity.java: enable WindowCompat edge-to-edge + transparent bars without forced white scrim
+          # 3. MainActivity.java: enforce native WindowInsets padding on root content view and re-apply on resume/focus
+          #    so background installs (e.g. Play Store) or orientation/shade events NEVER cause status/nav bar overlap.
           main_java = Path("android/app/src/main/java/com/ishita/companion/MainActivity.java")
           main_java.parent.mkdir(parents=True, exist_ok=True)
           java_src = (
@@ -225,21 +226,23 @@ jobs:
               "import android.graphics.Color;\n"
               "import android.os.Build;\n"
               "import android.os.Bundle;\n"
+              "import android.view.View;\n"
               "import android.view.Window;\n"
               "import android.webkit.WebView;\n"
+              "import androidx.core.graphics.Insets;\n"
+              "import androidx.core.view.ViewCompat;\n"
               "import androidx.core.view.WindowCompat;\n"
+              "import androidx.core.view.WindowInsetsCompat;\n"
               "import androidx.core.view.WindowInsetsControllerCompat;\n"
               "import com.getcapacitor.BridgeActivity;\n\n"
               "public class MainActivity extends BridgeActivity {\n"
-              "    @Override\n"
-              "    protected void onCreate(Bundle savedInstanceState) {\n"
-              "        super.onCreate(savedInstanceState);\n"
-              "        // Defense-in-depth: always block remote WebView DevTools inspection\n"
-              "        WebView.setWebContentsDebuggingEnabled(false);\n"
+              "    private void applySystemBarSafety() {\n"
               "        Window window = getWindow();\n"
-              "        WindowCompat.setDecorFitsSystemWindows(window, false);\n"
-              "        window.setStatusBarColor(Color.TRANSPARENT);\n"
-              "        window.setNavigationBarColor(Color.TRANSPARENT);\n"
+              "        if (window == null) return;\n"
+              "        int darkBar = Color.parseColor(\"#141416\");\n"
+              "        WindowCompat.setDecorFitsSystemWindows(window, true);\n"
+              "        window.setStatusBarColor(darkBar);\n"
+              "        window.setNavigationBarColor(darkBar);\n"
               "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {\n"
               "            window.setNavigationBarContrastEnforced(false);\n"
               "            window.setStatusBarContrastEnforced(false);\n"
@@ -249,14 +252,51 @@ jobs:
               "            controller.setAppearanceLightStatusBars(false);\n"
               "            controller.setAppearanceLightNavigationBars(false);\n"
               "        }\n"
+              "        View contentView = findViewById(android.R.id.content);\n"
+              "        if (contentView != null) {\n"
+              "            contentView.setBackgroundColor(darkBar);\n"
+              "            ViewCompat.requestApplyInsets(contentView);\n"
+              "        }\n"
+              "    }\n\n"
+              "    @Override\n"
+              "    protected void onCreate(Bundle savedInstanceState) {\n"
+              "        super.onCreate(savedInstanceState);\n"
+              "        // Defense-in-depth: always block remote WebView DevTools inspection\n"
+              "        WebView.setWebContentsDebuggingEnabled(false);\n"
+              "        View contentView = findViewById(android.R.id.content);\n"
+              "        if (contentView != null) {\n"
+              "            contentView.setBackgroundColor(Color.parseColor(\"#141416\"));\n"
+              "            ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {\n"
+              "                Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());\n"
+              "                // Apply native padding strictly for status bar, display cutout & nav bar\n"
+              "                // (Keyboard resize is handled cleanly by Capacitor Keyboard plugin.)\n"
+              "                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);\n"
+              "                return new WindowInsetsCompat.Builder(windowInsets)\n"
+              "                        .setInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(), Insets.NONE)\n"
+              "                        .build();\n"
+              "            });\n"
+              "        }\n"
+              "        applySystemBarSafety();\n"
+              "    }\n\n"
+              "    @Override\n"
+              "    public void onResume() {\n"
+              "        super.onResume();\n"
+              "        applySystemBarSafety();\n"
+              "    }\n\n"
+              "    @Override\n"
+              "    public void onWindowFocusChanged(boolean hasFocus) {\n"
+              "        super.onWindowFocusChanged(hasFocus);\n"
+              "        if (hasFocus) {\n"
+              "            applySystemBarSafety();\n"
+              "        }\n"
               "    }\n"
               "}\n"
           )
           main_java.write_text(java_src, encoding="utf-8")
-          print("Configured true edge-to-edge Android UI.")
+          print("Configured safe Android system bars with persistent WindowInsets padding.")
           EOF
 
-      - name: Apply ISHITA launcher icons (new logo, zero white border)
+      - name: Apply Rimi AI launcher icons (new logo, zero white border)
         run: |
           python3 -m pip install --quiet pillow
           python3 - <<'EOF'
@@ -322,7 +362,7 @@ jobs:
           nd.polygon([(17, 46), (79, 46), (48, 82)], fill=(255, 255, 255, 255))
           notif_img.save(drawable_dir / "ic_stat_ishita.png")
 
-          print("Generated all new ISHITA launcher icons + monochrome notification icon.")
+          print("Generated all new Rimi AI launcher icons + monochrome notification icon.")
           EOF
 
       - name: Configure app version & optional release signing

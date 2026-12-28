@@ -15,7 +15,13 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, OperationType, getPublicFirestoreDocRestUrl, handleFirestoreError } from './firebase';
+import {
+  db,
+  OperationType,
+  getPublicFirestoreBatchGetRestUrl,
+  getPublicFirestoreDocResourceName,
+  handleFirestoreError,
+} from './firebase';
 import { TARA_AVATAR_URL } from '../data/catalog';
 import {
   BOOTSTRAP_SUPER_ADMIN_EMAIL,
@@ -49,7 +55,7 @@ function toMillis(val: unknown): number {
 
 export function getDefaultAppGlobalConfig(): AppGlobalConfig {
   return {
-    personaName: 'Ishita',
+    personaName: 'Rimi',
     avatarUrl: TARA_AVATAR_URL,
     maintenanceMode: false,
     autoBlockHighRisk: true,
@@ -69,7 +75,13 @@ export function loadCachedGlobalConfig(): AppGlobalConfig {
       ...getDefaultAppGlobalConfig(),
       ...parsed,
       avatarUrl: parsed.avatarUrl || TARA_AVATAR_URL,
-      personaName: parsed.personaName || 'Ishita',
+      personaName:
+        !parsed.personaName ||
+        parsed.personaName === 'Tara' ||
+        parsed.personaName === 'Ishita' ||
+        parsed.personaName === 'Remi'
+          ? 'Rimi'
+          : parsed.personaName,
     };
   } catch {
     return getDefaultAppGlobalConfig();
@@ -206,12 +218,12 @@ export function createDefaultUserProfile(
 
 export function createDefaultCompanionState(
   uid: string,
-  personaName: string = 'Ishita',
+  personaName: string = 'Rimi',
 ): CompanionState {
   const now = Date.now();
   return {
     uid,
-    personaName: personaName.trim().slice(0, 40) || 'Ishita',
+    personaName: personaName.trim().slice(0, 40) || 'Rimi',
     aiStatus: 'online',
     lastSeenAt: now,
     aiMood: 'happy',
@@ -365,7 +377,14 @@ export async function claimSuperAdminIfEligible(params: {
 // --- Global App Config (Dynamic AI Avatar + Safety Policy) ---
 function parseGlobalCompanionConfigDoc(d: Record<string, unknown>): AppGlobalConfig {
   return {
-    personaName: typeof d.personaName === 'string' && d.personaName ? d.personaName : 'Ishita',
+    personaName:
+      typeof d.personaName === 'string' &&
+      d.personaName &&
+      d.personaName !== 'Tara' &&
+      d.personaName !== 'Ishita' &&
+      d.personaName !== 'Remi'
+        ? d.personaName
+        : 'Rimi',
     avatarUrl: typeof d.avatarUrl === 'string' && d.avatarUrl ? d.avatarUrl : TARA_AVATAR_URL,
     maintenanceMode: Boolean(d.maintenanceMode),
     autoBlockHighRisk: d.autoBlockHighRisk !== false,
@@ -389,31 +408,51 @@ function unwrapRestValue(field: Record<string, unknown> | undefined): unknown {
   return undefined;
 }
 
+let globalConfigInFlight: Promise<AppGlobalConfig | null> | null = null;
+
 export async function fetchGlobalCompanionConfig(): Promise<AppGlobalConfig | null> {
   if (typeof fetch !== 'function') return null;
-  const controller = new AbortController();
-  const timer = globalThis.setTimeout(() => controller.abort(), 5000);
-  try {
-    const resp = await fetch(getPublicFirestoreDocRestUrl('appConfig/companion'), {
-      method: 'GET',
-      signal: controller.signal,
-    });
-    if (!resp.ok) return null;
-    const json = (await resp.json()) as { fields?: Record<string, Record<string, unknown>> };
-    if (!json?.fields) return null;
-    const raw: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(json.fields)) {
-      raw[k] = unwrapRestValue(v);
+  if (globalConfigInFlight) return globalConfigInFlight;
+
+  globalConfigInFlight = (async () => {
+    const controller = new AbortController();
+    const timer = globalThis.setTimeout(() => controller.abort(), 5000);
+    try {
+      const resp = await fetch(getPublicFirestoreBatchGetRestUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documents: [getPublicFirestoreDocResourceName('appConfig/companion')],
+        }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) return null;
+      const json = (await resp.json()) as Array<{
+        found?: { fields?: Record<string, Record<string, unknown>> };
+        missing?: string;
+      }>;
+      const entry = Array.isArray(json) ? json[0] : null;
+      const fields = entry?.found?.fields;
+      if (!fields) return null;
+      const raw: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(fields)) {
+        raw[k] = unwrapRestValue(v);
+      }
+      const cfg = parseGlobalCompanionConfigDoc(raw);
+      cacheGlobalConfigLocally(cfg);
+      return cfg;
+    } catch {
+      // Fall back quietly to cached local config if offline/uninitialized
+      return null;
+    } finally {
+      globalThis.clearTimeout(timer);
+      globalThis.setTimeout(() => {
+        globalConfigInFlight = null;
+      }, 2000);
     }
-    const cfg = parseGlobalCompanionConfigDoc(raw);
-    cacheGlobalConfigLocally(cfg);
-    return cfg;
-  } catch {
-    // Fall back quietly to cached local config if offline/uninitialized
-    return null;
-  } finally {
-    globalThis.clearTimeout(timer);
-  }
+  })();
+
+  return globalConfigInFlight;
 }
 
 export function subscribeGlobalCompanionConfig(
@@ -439,7 +478,7 @@ export async function saveGlobalCompanionConfig(
   isFirebaseSynced: boolean,
 ): Promise<void> {
   const sanitized: AppGlobalConfig = {
-    personaName: cfg.personaName.trim().slice(0, 40) || 'Ishita',
+    personaName: cfg.personaName.trim().slice(0, 40) || 'Rimi',
     avatarUrl: cfg.avatarUrl.trim().slice(0, 260_000) || TARA_AVATAR_URL,
     maintenanceMode: Boolean(cfg.maintenanceMode),
     autoBlockHighRisk: Boolean(cfg.autoBlockHighRisk),
@@ -580,7 +619,7 @@ export async function ensureFirestoreUserAndCompanion(params: {
 
     let companion: CompanionState;
     if (!compSnap.exists()) {
-      companion = createDefaultCompanionState(params.uid, params.defaultPersonaName || 'Ishita');
+      companion = createDefaultCompanionState(params.uid, params.defaultPersonaName || 'Rimi');
       await setDoc(compRef, {
         uid: companion.uid,
         personaName: companion.personaName,
@@ -1116,4 +1155,99 @@ export function subscribeFirestoreMemories(
       handleFirestoreError(error, OperationType.LIST, path);
     },
   );
+}
+
+// --- Admin-Managed Paid Photo Library (/paidPhotos) & Per-User Unlocked Cache ---
+const UNLOCKED_PHOTOS_KEY_PREFIX = 'ishita_unlocked_photos_v1_';
+
+export function loadLocalUnlockedPhotoIds(uid: string): string[] {
+  try {
+    const raw = localStorage.getItem(`${UNLOCKED_PHOTOS_KEY_PREFIX}${uid || 'local'}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((v) => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalUnlockedPhotoId(uid: string, photoId: string): void {
+  try {
+    const prev = loadLocalUnlockedPhotoIds(uid);
+    if (prev.includes(photoId)) return;
+    localStorage.setItem(
+      `${UNLOCKED_PHOTOS_KEY_PREFIX}${uid || 'local'}`,
+      JSON.stringify([...prev, photoId]),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function fetchPaidPhotosFromFirestore(): Promise<
+  Array<{
+    id: string;
+    title: string;
+    caption: string;
+    imageUrl: string;
+    priceInr: number;
+    active: boolean;
+    createdAt: number;
+  }>
+> {
+  try {
+    const snap = await getDocs(query(collection(db, 'paidPhotos'), limit(100)));
+    return snap.docs
+      .map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: typeof data.id === 'string' && data.id ? data.id : d.id,
+          title: typeof data.title === 'string' ? data.title : 'Special Photo',
+          caption: typeof data.caption === 'string' ? data.caption : '',
+          imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',
+          priceInr: typeof data.priceInr === 'number' ? data.priceInr : 25,
+          active: data.active !== false,
+          createdAt: typeof data.createdAtMs === 'number' ? data.createdAtMs : Date.now(),
+        };
+      })
+      .filter((p) => p.imageUrl.startsWith('https://'))
+      .sort((a, b) => b.createdAt - a.createdAt);
+  } catch {
+    return [];
+  }
+}
+
+export async function savePaidPhotoToFirestore(photo: {
+  id: string;
+  title: string;
+  caption: string;
+  imageUrl: string;
+  priceInr: number;
+  active: boolean;
+  createdAt: number;
+}): Promise<void> {
+  const path = `paidPhotos/${photo.id}`;
+  try {
+    await setDoc(doc(db, 'paidPhotos', photo.id), {
+      id: photo.id,
+      title: photo.title.slice(0, 80),
+      caption: photo.caption.slice(0, 180),
+      imageUrl: photo.imageUrl.trim().slice(0, 2048),
+      priceInr: Math.max(10, Math.min(299, Math.round(photo.priceInr))),
+      active: Boolean(photo.active),
+      createdAtMs: photo.createdAt,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deletePaidPhotoFromFirestore(photoId: string): Promise<void> {
+  const path = `paidPhotos/${photoId}`;
+  try {
+    await deleteDoc(doc(db, 'paidPhotos', photoId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
 }

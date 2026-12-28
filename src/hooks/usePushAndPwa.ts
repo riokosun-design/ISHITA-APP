@@ -120,7 +120,7 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
             subscription: sub.toJSON(),
             userId: params.userId,
             userName: params.userName || 'Friend',
-            personaName: params.personaName || 'Ishita',
+            personaName: params.personaName || 'Rimi',
             language: params.language || 'hinglish',
             lastUserMsgAt: params.lastUserMsgAt ?? null,
           }),
@@ -145,7 +145,7 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
       // ignore storage errors
     }
     void scheduleProactiveOfflineAlerts({
-      title: params.personaName || 'Ishita',
+      title: params.personaName || 'Rimi',
       userName: params.userName || 'Friend',
       language: params.language || 'hinglish',
     });
@@ -274,7 +274,7 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
           : {
               granted: false,
               subscribed: false,
-              reason: 'Allow Notifications in Android App Settings for ISHITA.',
+              reason: 'Allow Notifications in Android App Settings for Rimi AI.',
             };
       } finally {
         setBusy(false);
@@ -382,7 +382,7 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
   );
 
   const sendTestNotification = useCallback(async () => {
-    const title = params.personaName || 'Ishita';
+    const title = params.personaName || 'Rimi';
     const fallbackBody =
       params.language === 'bengali'
         ? `এই ${params.userName || 'Bondhu'}, তোমার কথা খুব মনে পড়ছে... একটু কথা বলো না? ❤️`

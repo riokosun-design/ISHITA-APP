@@ -13,6 +13,15 @@ const app = initializeApp(firebaseConfig);
 
 const DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 
+export function getPublicFirestoreDocResourceName(docPath: string): string {
+  const clean = docPath.replace(/^\/+/, '');
+  return `projects/${firebaseConfig.projectId}/databases/${DATABASE_ID}/documents/${clean}`;
+}
+
+export function getPublicFirestoreBatchGetRestUrl(): string {
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(DATABASE_ID)}/documents:batchGet`;
+}
+
 export function getPublicFirestoreDocRestUrl(docPath: string): string {
   const clean = docPath.replace(/^\/+/, '');
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(DATABASE_ID)}/documents/${clean}`;
@@ -103,10 +112,14 @@ async function prewarmFirestoreSocket(timeoutMs = 5000): Promise<boolean> {
   const controller = new AbortController();
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    // Stateless REST check to publicly readable appConfig/companion (404 = DB reachable & healthy).
-    // Pre-warms DNS/TCP/TLS/HTTP2 so WebChannel Listen connects instantly instead of stalling 10s.
-    const resp = await fetch(getPublicFirestoreDocRestUrl('appConfig/companion'), {
-      method: 'GET',
+    // Stateless batchGet probe to publicly readable appConfig/companion returns HTTP 200 even when doc is missing.
+    // Pre-warms DNS/TCP/TLS/HTTP2 so WebChannel Listen connects instantly without red 404 console errors.
+    const resp = await fetch(getPublicFirestoreBatchGetRestUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        documents: [getPublicFirestoreDocResourceName('appConfig/companion')],
+      }),
       signal: controller.signal,
     });
     return resp.status === 200 || resp.status === 404 || resp.status === 403;

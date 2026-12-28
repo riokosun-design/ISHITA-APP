@@ -36,7 +36,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
               onClick={() => window.location.reload()}
               className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-sm font-medium hover:opacity-90 transition-opacity"
             >
-              Reload ISHITA
+              Reload Rimi AI
             </button>
           </div>
         </div>

@@ -359,7 +359,7 @@ export async function generateVipLoveDiary(params: {
   }
 }
 
-export type PayZapiProductType = 'subscription' | 'voice_pack' | 'gift' | 'coins';
+export type PayZapiProductType = 'subscription' | 'voice_pack' | 'gift' | 'coins' | 'paid_photo';
 
 export interface PayZapiCheckoutOrder {
   clientOrderId: string;
@@ -379,6 +379,7 @@ export interface PayZapiCheckoutOrder {
   utr: string | null;
   grantedCoins: number;
   grantedDescription: string | null;
+  unlockedPhotoUrl?: string | null;
   createdAt: number;
   expiresAt: number;
   completedAt: number | null;
@@ -487,4 +488,93 @@ export async function issueOfflineLicenseOnServer(params: {
     return { ok: false, error: 'Network error contacting Offline License server.' };
   }
 }
+
+export async function fetchPaidPhotoCatalog(userId: string): Promise<
+  Array<{
+    id: string;
+    title: string;
+    caption: string;
+    priceInr: number;
+    unlocked: boolean;
+    imageUrl: string | null;
+  }>
+> {
+  try {
+    const authHeaders = await getAuthHeaders();
+    const qs = new URLSearchParams({ userId: userId || 'anon' });
+    const res = await fetch(apiUrl(`/api/photos/catalog?${qs.toString()}`), {
+      headers: authHeaders,
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      ok?: boolean;
+      photos?: Array<{
+        id: string;
+        title: string;
+        caption: string;
+        priceInr: number;
+        unlocked: boolean;
+        imageUrl: string | null;
+      }>;
+    };
+    return Array.isArray(data.photos) ? data.photos : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertAdminPaidPhoto(photo: {
+  id: string;
+  title: string;
+  caption: string;
+  imageUrl: string;
+  priceInr: number;
+  active: boolean;
+  createdAt: number;
+}): Promise<boolean> {
+  try {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(apiUrl('/api/admin/photos'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(photo),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteAdminPaidPhoto(photoId: string): Promise<boolean> {
+  try {
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(apiUrl(`/api/admin/photos/${encodeURIComponent(photoId)}`), {
+      method: 'DELETE',
+      headers: authHeaders,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchUnlockedPhotoUrl(
+  photoId: string,
+  userId: string,
+): Promise<string | null> {
+  try {
+    const authHeaders = await getAuthHeaders();
+    const qs = new URLSearchParams({ userId: userId || 'anon' });
+    const res = await fetch(
+      apiUrl(`/api/photos/${encodeURIComponent(photoId)}/url?${qs.toString()}`),
+      { headers: authHeaders },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; imageUrl?: string };
+    return data.ok && typeof data.imageUrl === 'string' ? data.imageUrl : null;
+  } catch {
+    return null;
+  }
+}
+
 

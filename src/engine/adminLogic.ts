@@ -280,7 +280,7 @@ export interface MemoryExportBundle {
 
 export function buildMemoryExportBundle(
   memories: MemoryItem[],
-  personaName: string = 'Ishita',
+  personaName: string = 'Rimi',
 ): MemoryExportBundle {
   return {
     schema: 'ishita-memories-v1',

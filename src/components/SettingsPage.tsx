@@ -268,7 +268,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                               {!pushSupported
                                 ? 'Not supported on this device'
                                 : pushPermission === 'denied'
-                                  ? 'Blocked in App/Site Settings — allow Notifications to receive Ishita messages'
+                                  ? 'Blocked in App/Site Settings — allow Notifications to receive Rimi AI messages'
                                   : pushPermission === 'granted' && pushSubscribed
                                     ? `ON by default — ${companion.personaName} messages appear in your notification bar even when closed`
                                     : `Turn ON so ${companion.personaName} alerts appear in your status bar when closed`}
@@ -367,12 +367,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           {section === 'privacy' && (
             <article className="rounded-2xl bg-white dark:bg-[#242427] border border-zinc-200/80 dark:border-zinc-800 p-5 sm:p-6 space-y-5 text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Last updated: December 2026 · ISHITA AI Companion
+                Last updated: December 2026 · Rimi AI Companion
               </p>
               <div className="space-y-1.5">
                 <h2 className="font-semibold text-zinc-900 dark:text-zinc-100">1. What We Store</h2>
                 <p>
-                  ISHITA stores your profile preferences (display name, age verification status,
+                  Rimi AI stores your profile preferences (display name, age verification status,
                   language preference), your conversation history, virtual gift milestones, and core
                   memories solely to personalize your companion experience.
                 </p>
@@ -410,15 +410,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           {section === 'terms' && (
             <article className="rounded-2xl bg-white dark:bg-[#242427] border border-zinc-200/80 dark:border-zinc-800 p-5 sm:p-6 space-y-5 text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Effective: December 2026 · ISHITA AI Companion
+                Effective: December 2026 · Rimi AI Companion
               </p>
               <div className="space-y-1.5">
                 <h2 className="font-semibold text-zinc-900 dark:text-zinc-100">
                   1. Eligibility (18+ Only)
                 </h2>
                 <p>
-                  You must be at least 18 years old to use ISHITA. By continuing, you confirm that
-                  your date of birth is accurate and you understand ISHITA is an AI companion, not a
+                  You must be at least 18 years old to use Rimi AI. By continuing, you confirm that
+                  your date of birth is accurate and you understand Rimi AI is an AI companion, not a
                   human or medical/legal advisor.
                 </p>
               </div>

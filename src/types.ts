@@ -77,6 +77,11 @@ export interface ChatMessage {
   reactionUser?: string | null;
   reactionAi?: string | null;
   isQuotaReminder?: boolean;
+  paidPhotoId?: string | null;
+  paidPhotoTitle?: string | null;
+  paidPhotoPriceInr?: number | null;
+  paidPhotoCaption?: string | null;
+  paidPhotoUrl?: string | null;
   status: 'sent' | 'delivered' | 'seen';
   createdAt: number;
 }

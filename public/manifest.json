@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "ISHITA — AI Companion",
-  "short_name": "ISHITA",
-  "description": "Hyper-realistic Indian AI companion with natural Hinglish, Hindi, Bengali, and English conversations, live voice calls, memories, and status-bar notifications.",
+  "name": "Rimi AI — AI Companion",
+  "short_name": "Rimi AI",
+  "description": "Playful, lifelike Indian AI companion with natural Hinglish, Hindi, Bengali, and English conversations, live voice calls, memories, and status-bar notifications.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#141416",
-  "background_color": "#141416",
+  "theme_color": "#0b0314",
+  "background_color": "#0b0314",
   "categories": ["lifestyle", "social", "entertainment"],
   "icons": [
     {

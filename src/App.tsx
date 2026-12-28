@@ -119,6 +119,8 @@ import {
   claimReferralOnServer,
   createPayZapiUpiOrder,
   fetchMonetizationState,
+  fetchPaidPhotoCatalog,
+  fetchUnlockedPhotoUrl,
   generateVipLoveDiary,
   loadSavedRegionCode,
   saveRegionCode,
@@ -127,6 +129,12 @@ import {
   type PayZapiCheckoutOrder,
   type PayZapiProductType,
 } from './engine/monetizationClient';
+import {
+  buildLockedPhotoReply,
+  buildPhotoUnlockedReply,
+  detectPhotoRequestIntent,
+  pickNextPaidPhoto,
+} from './engine/paidPhotos';
 import { auth, googleProvider } from './lib/firebase';
 import {
   createDefaultCompanionState,
@@ -140,9 +148,11 @@ import {
   loadCachedGlobalConfig,
   loadHiddenMessageIds,
   loadLocalChatVault,
+  loadLocalUnlockedPhotoIds,
   safeId,
   saveHiddenMessageIds,
   saveLocalChatVault,
+  saveLocalUnlockedPhotoId,
   subscribeFirestoreMemories,
   subscribeFirestoreMessages,
   updateCompanionFieldsInFirestore,
@@ -332,7 +342,18 @@ function CompanionApp() {
   }, [monetizationState]);
 
   const effectiveAvatarUrl = globalConfig.avatarUrl || TARA_AVATAR_URL;
-  const effectivePersonaName = globalConfig.personaName || companion?.personaName || 'Ishita';
+  const effectivePersonaName =
+    globalConfig.personaName &&
+    globalConfig.personaName !== 'Tara' &&
+    globalConfig.personaName !== 'Ishita' &&
+    globalConfig.personaName !== 'Remi'
+      ? globalConfig.personaName
+      : companion?.personaName &&
+          companion.personaName !== 'Tara' &&
+          companion.personaName !== 'Ishita' &&
+          companion.personaName !== 'Remi'
+        ? companion.personaName
+        : 'Rimi';
 
   // Combine Ishita's dynamic profile photo + curated portraits, gifted keepsake photos, and device photos
   const galleryPhotos = useMemo<CompanionPhoto[]>(() => {
@@ -423,7 +444,7 @@ function CompanionApp() {
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
 
   const [callPhase, setCallPhase] = useState<CallPhase>('idle');
-  const [incomingCallReason, setIncomingCallReason] = useState('Ishita is calling you...');
+  const [incomingCallReason, setIncomingCallReason] = useState('Rimi is calling you...');
   const [playingMessageId, setPlayingMessageId] = useState<string | null>(null);
   const [loadingVoiceMessageId, setLoadingVoiceMessageId] = useState<string | null>(null);
 
@@ -737,19 +758,33 @@ function CompanionApp() {
             email: fbUser.email,
             dob: prefs?.dob || '1999-08-15',
             languagePref: prefs?.language || 'hinglish',
-            defaultPersonaName: globalConfigRef.current.personaName || 'Ishita',
+            defaultPersonaName: globalConfigRef.current.personaName || 'Rimi',
           });
           // Seamless rename migration + never restore stale 'typing' status on reload
+          const isLegacyName =
+            comp.personaName === 'Tara' ||
+            comp.personaName === 'Ishita' ||
+            comp.personaName === 'Remi';
           const migratedComp: CompanionState = {
             ...comp,
             personaName:
-              globalConfigRef.current.personaName ||
-              (comp.personaName === 'Tara' ? 'Ishita' : comp.personaName),
+              globalConfigRef.current.personaName &&
+              globalConfigRef.current.personaName !== 'Tara' &&
+              globalConfigRef.current.personaName !== 'Ishita' &&
+              globalConfigRef.current.personaName !== 'Remi'
+                ? globalConfigRef.current.personaName
+                : isLegacyName
+                  ? 'Rimi'
+                  : comp.personaName,
             aiStatus: comp.aiStatus === 'typing' ? 'online' : comp.aiStatus,
           };
-          if (comp.personaName === 'Tara' || comp.aiStatus === 'typing') {
+          if (isLegacyName) {
             void updateCompanionFieldsInFirestore(fbUser.uid, {
               personaName: migratedComp.personaName,
+            }).catch(() => {});
+          }
+          if (comp.aiStatus === 'typing') {
+            void updateCompanionFieldsInFirestore(fbUser.uid, {
               aiStatus: migratedComp.aiStatus,
             }).catch(() => {});
           }
@@ -788,10 +823,16 @@ function CompanionApp() {
           const migratedGuestComp: CompanionState = {
             ...savedGuest.companion,
             personaName:
-              globalConfigRef.current.personaName ||
-              (savedGuest.companion.personaName === 'Tara'
-                ? 'Ishita'
-                : savedGuest.companion.personaName),
+              globalConfigRef.current.personaName &&
+              globalConfigRef.current.personaName !== 'Tara' &&
+              globalConfigRef.current.personaName !== 'Ishita' &&
+              globalConfigRef.current.personaName !== 'Remi'
+                ? globalConfigRef.current.personaName
+                : savedGuest.companion.personaName === 'Tara' ||
+                    savedGuest.companion.personaName === 'Ishita' ||
+                    savedGuest.companion.personaName === 'Remi'
+                  ? 'Rimi'
+                  : savedGuest.companion.personaName,
             aiStatus:
               savedGuest.companion.aiStatus === 'typing'
                 ? 'online'
@@ -1061,6 +1102,52 @@ function CompanionApp() {
       // Step 2: Brief glance -> double ticks turn blue (Seen ✓✓) while Ishita stays Online to READ
       await sleep(arrivalPlan.onlineToSeenMs);
       await Promise.all(batch.map((m) => patchMessage(m.id, { status: 'seen' })));
+
+      // Step 2.2: Paid Photo Request Detection (uses admin-added hosted URLs, locked until PayZapi UPI unlock)
+      if (detectPhotoRequestIntent(batchTexts.join(' '))) {
+        const photoCatalog = await fetchPaidPhotoCatalog(currentUser.uid);
+        if (photoCatalog.length > 0) {
+          const alreadySentIds = messagesRef.current
+            .map((m) => m.paidPhotoId)
+            .filter((v): v is string => typeof v === 'string' && v.length > 0);
+          const picked = pickNextPaidPhoto(photoCatalog, alreadySentIds, now);
+          if (picked) {
+            const localUnlocked = new Set(loadLocalUnlockedPhotoIds(currentUser.uid));
+            const alreadyUnlocked = picked.unlocked || localUnlocked.has(picked.id);
+            const resolvedUrl = alreadyUnlocked
+              ? picked.imageUrl || (await fetchUnlockedPhotoUrl(picked.id, currentUser.uid))
+              : null;
+
+            setIsTyping(true);
+            await sleep(750);
+            const aiPhotoMsg: ChatMessage = {
+              id: safeId('msg'),
+              uid: currentUser.uid,
+              sender: 'ai',
+              text: resolvedUrl
+                ? buildPhotoUnlockedReply({
+                    language: currentUser.languagePref,
+                    photoTitle: picked.title,
+                  })
+                : buildLockedPhotoReply({
+                    language: currentUser.languagePref,
+                    photoTitle: picked.title,
+                    priceInr: picked.priceInr,
+                  }),
+              paidPhotoId: picked.id,
+              paidPhotoTitle: picked.title,
+              paidPhotoPriceInr: picked.priceInr,
+              paidPhotoCaption: picked.caption || null,
+              paidPhotoUrl: resolvedUrl,
+              status: 'seen',
+              createdAt: Date.now(),
+            };
+            await appendMessage(aiPhotoMsg);
+            setIsTyping(false);
+            return;
+          }
+        }
+      }
 
       // Step 2.5: High-IQ Mathematical Reading Phase (runs /api/chat in parallel while she silently reads!)
       // User sees Online + blue ✓✓ ticks (NOT Typing) until reading time completes.
@@ -2841,8 +2928,87 @@ function CompanionApp() {
           paidAmountInr: order.payableAmountInr,
         });
       }
+      return;
+    }
+
+    if (order.productType === 'paid_photo') {
+      const photoId = order.sku;
+      void (async () => {
+        const unlockedUrl =
+          order.unlockedPhotoUrl || (await fetchUnlockedPhotoUrl(photoId, curUser.uid));
+        saveLocalUnlockedPhotoId(curUser.uid, photoId);
+        const nextSpentInr = (curUser.totalSpentInr || 0) + order.payableAmountInr;
+        const photoTx: TransactionRecord = {
+          id: safeId('tx'),
+          uid: curUser.uid,
+          provider: 'cashfree',
+          type: 'gift',
+          itemId: `photo_${photoId}`.slice(0, 64),
+          amountInr: order.payableAmountInr,
+          status: 'completed',
+          createdAt: Date.now(),
+        };
+        setLocalTransactions((prev) => [photoTx, ...prev]);
+        setUserProfile((u) => (u ? { ...u, totalSpentInr: nextSpentInr } : u));
+        if (isFirebaseSynced && firebaseUser) {
+          void updateUserFieldsInFirestore(firebaseUser.uid, {
+            totalSpentInr: nextSpentInr,
+          }).catch(() => {});
+          void writeTransactionToFirestore(photoTx).catch(() => {});
+        }
+        if (unlockedUrl) {
+          setMessages((prev) => {
+            const next = prev.map((m) =>
+              m.paidPhotoId === photoId ? { ...m, paidPhotoUrl: unlockedUrl } : m,
+            );
+            saveLocalChatVault(curUser.uid, next);
+            return next;
+          });
+        }
+        setPayzapiModalOpen(false);
+        await appendMessage({
+          id: safeId('msg'),
+          uid: curUser.uid,
+          sender: 'ai',
+          text: buildPhotoUnlockedReply({
+            language: curUser.languagePref,
+            photoTitle: order.itemName,
+          }),
+          status: 'seen',
+          createdAt: Date.now(),
+        });
+        showNotice(`Unlocked "${order.itemName}" photo!`);
+      })();
     }
   };
+
+  const handleUnlockPaidPhoto = useCallback(
+    async (msg: ChatMessage) => {
+      if (!msg.paidPhotoId || !userProfileRef.current) return;
+      nativeHapticLight();
+      const curUser = userProfileRef.current;
+      // If already unlocked earlier (cached locally or server-verified), reveal immediately without charging twice
+      if (loadLocalUnlockedPhotoIds(curUser.uid).includes(msg.paidPhotoId)) {
+        const url = await fetchUnlockedPhotoUrl(msg.paidPhotoId, curUser.uid);
+        if (url) {
+          setMessages((prev) => {
+            const next = prev.map((m) =>
+              m.paidPhotoId === msg.paidPhotoId ? { ...m, paidPhotoUrl: url } : m,
+            );
+            saveLocalChatVault(curUser.uid, next);
+            return next;
+          });
+          showNotice(`Opened "${msg.paidPhotoTitle || 'Special Photo'}"!`);
+          return;
+        }
+      }
+      await openPayZapiCheckout({
+        productType: 'paid_photo',
+        sku: msg.paidPhotoId,
+      });
+    },
+    [openPayZapiCheckout, showNotice],
+  );
 
   // Virtual Gift entry point: ONLY Day-1 Free Welcome Rose delivers free; every paid gift MUST complete PayZapi UPI checkout
   const handleSendGift = async (
@@ -3503,6 +3669,7 @@ function CompanionApp() {
                 getVoicePlaybackTelemetry={getVoicePlaybackTelemetry}
                 ribbonRef={ribbonRef}
                 onOpenPhoto={openPhotoInViewer}
+                onUnlockPaidPhoto={(msg) => void handleUnlockPaidPhoto(msg)}
               />
 
               {/* Unlocked Multi-Send Composer (locks cleanly at 0 remaining daily msgs) */}
@@ -3557,7 +3724,7 @@ function CompanionApp() {
             onOfflineReady={(model) => {
               nativeHapticSuccess();
               void showOfflineDownloadCompleteNotification(model.displayName);
-              showNotice(`${model.displayName} fitted inside Ishita — ready to chat offline!`);
+              showNotice(`${model.displayName} fitted inside Rimi AI — ready to chat offline!`);
             }}
           />
 

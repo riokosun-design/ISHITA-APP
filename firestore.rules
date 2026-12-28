@@ -235,6 +235,19 @@ service cloud.firestore {
       && data.createdAt is timestamp;
     }
 
+    function isValidPaidPhoto(data, photoId) {
+      return data.keys().hasAll(['id', 'title', 'imageUrl', 'priceInr', 'active', 'createdAtMs', 'updatedAt'])
+      && data.keys().hasOnly(['id', 'title', 'caption', 'imageUrl', 'priceInr', 'active', 'createdAtMs', 'updatedAt'])
+      && data.id is string && data.id == photoId && isValidId(data.id)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+      && (!('caption' in data) || (data.caption is string && data.caption.size() <= 180))
+      && data.imageUrl is string && data.imageUrl.size() >= 8 && data.imageUrl.size() <= 2048 && data.imageUrl.matches('^https://[^\\s]+$')
+      && data.priceInr is number && data.priceInr >= 10 && data.priceInr <= 299
+      && data.active is bool
+      && data.createdAtMs is number && data.createdAtMs >= 0
+      && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Private User Profiles (Owner + Super Admin; blocks self-assigned role/status escalation & risk tampering)
@@ -468,6 +481,16 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if false;
+    }
+
+    // Admin-Managed Paid Photo Library (Public read for Render restart sync; strictly Super Admin write/delete)
+    match /paidPhotos/{photoId} {
+      allow get, list: if true;
+      allow create, update: if isSuperAdmin()
+        && isValidId(photoId)
+        && isValidPaidPhoto(incoming(), photoId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(photoId);
     }
   }
 }

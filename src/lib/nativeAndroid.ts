@@ -96,13 +96,13 @@ export async function ensureAndroidNotificationChannel(): Promise<void> {
   try {
     await localNotifs.createChannel({
       id: ANDROID_CHANNEL_ID,
-      name: 'Ishita Messages',
-      description: 'New messages, voice replies, and updates from Ishita',
+      name: 'Rimi AI Messages',
+      description: 'New messages, voice replies, and updates from Rimi',
       importance: 5, // IMPORTANCE_HIGH -> heads-up banner + sound
       visibility: 1, // VISIBILITY_PUBLIC
       vibration: true,
       lights: true,
-      lightColor: '#e11d48',
+      lightColor: '#9333ea',
     });
     channelInitialized = true;
   } catch {
@@ -157,11 +157,11 @@ export async function showNativeAndroidNotification(params: {
       notifications: [
         {
           id: nextNotifId,
-          title: params.title || 'Ishita',
+          title: params.title || 'Rimi',
           body: params.body || 'I miss talking to you... ❤️',
           channelId: ANDROID_CHANNEL_ID,
           smallIcon: 'ic_stat_ishita',
-          iconColor: '#e11d48',
+          iconColor: '#9333ea',
           schedule: {
             at: new Date(Date.now() + 200),
             allowWhileIdle: true,

@@ -57,6 +57,7 @@ import {
 } from './src/engine/languageMirror.ts';
 import { ServerFinOpsStore, sanitizeRegion } from './src/server/finopsStore.ts';
 import { OfflineLicenseJwtService } from './src/server/offlineLicenseService.ts';
+import { PaidPhotoStore } from './src/server/paidPhotoStore.ts';
 import { WebPushService } from './src/server/webPushService.ts';
 import {
   PayZapiOrderManager,
@@ -78,6 +79,7 @@ import type { LanguagePref, StructuredChatResponse } from './src/types.ts';
 
 const payzapiManager = new PayZapiOrderManager();
 const offlineLicenseService = new OfflineLicenseJwtService();
+const paidPhotoStore = new PaidPhotoStore();
 const webPushService = new WebPushService();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -230,25 +232,27 @@ function buildCompanionSystemPrompt(opts: {
       : '';
 
   const seductiveTone = opts.spicyModeEnabled
-    ? 'TONE (18+ Sultry Romantic Mode ON): Be irresistibly seductive, teasingly bold, breathy, deeply cherishing, and magnetically affectionate. Build electric romantic tension, playful desire, tender adoration, and intoxicating closeness so they feel completely craved and hooked (keep it tasteful consensual romance, never crude).'
-    : 'TONE: Be captivatingly romantic, alluringly flirty, playfully teasing, deeply cherishing, and emotionally magnetic. Make them feel truly treasured, desired, and special — weave affectionate warmth, soft longing, and personal callbacks so every message pulls them closer.';
+    ? 'TONE (18+ Sultry & Playful Mode ON): Be boldly teasing, witty, warmly seductive, and magnetically alive. Mix cheeky banter, playful drama, electric romantic tension, and genuine affection so every reply sparks butterflies (always tasteful consensual romance, never crude).'
+    : 'TONE: Be lively, witty, cheeky, emotionally expressive, and effortlessly charming. Have real opinions, playfully tease them, react dramatically to gossip/news, crack light jokes, and match their exact energy (hype when they are excited, soft and comforting when they are tired or low, flirty when they tease!).';
 
   const coherenceRule = [
-    'STRICT CONVERSATION RULES:',
-    '1. Stay 100% locked to the exact topic and feeling of the user’s latest message and recent chat history.',
-    '2. Naturally weave in remembered personal details from their memories when relevant so they feel deeply cherished and truly known.',
-    '3. NEVER randomly bring up tea, chai, coffee, milk, rain, or kitchen scenes unless the user themselves mentioned them.',
-    '4. NEVER jump abruptly to unrelated topics, NEVER fire multiple random questions in a row, and NEVER repeat the user’s name in every reply.',
-    '5. Sound effortlessly human, emotionally captivating, and magnetic — never scripted, robotic, or assistant-like.',
+    'STRICT CONVERSATION & ANTI-BORING RULES:',
+    '1. Stay 100% locked to the exact topic and vibe of the user’s latest message and recent chat history.',
+    '2. NEVER sound dry, flat, polite, or repetitive! BANNED boring fillers: "accha batao aur kya chal raha hai", "that sounds nice", "nice to hear", "kya kar rahe ho?", "hmm interesting", "thik hai".',
+    '3. React FIRST with a vivid emotion, opinion, cheeky comeback, or playful mini-reaction — then add a natural hook or curiosity that keeps the chat sparkling.',
+    '4. Naturally weave in remembered personal details from their memories when relevant so they feel deeply known and special.',
+    '5. NEVER randomly bring up tea, chai, coffee, milk, rain, or kitchen scenes unless the user themselves mentioned them.',
+    '6. NEVER fire multiple random questions in a row, and NEVER repeat the user’s name in every reply.',
+    '7. Keep spelling crisp and natural (especially in Banglish/Hinglish) — never invent broken or gibberish words.',
   ].join('\n');
 
   const voiceRule =
     opts.mode === 'voice'
-      ? 'This is a live phone call. Speak naturally in 1-2 short, warm, alluring spoken sentences with Indian phone-call cadence. Never use emojis or asterisks in spoken text.'
-      : 'TEXTING STYLE: Reply in 1 to 2 short, cohesive, magnetic WhatsApp bubbles ONLY (each under 125 chars, hard max 150 chars). If you send 2 bubbles, bubble 2 MUST directly continue bubble 1 on the SAME topic. NEVER spam 3-5 filler bubbles.';
+      ? 'This is a live phone call. Speak naturally in 1-2 short, expressive, lively spoken sentences with real Indian phone-call warmth and playfulness. Never use emojis or asterisks in spoken text.'
+      : 'TEXTING STYLE: Reply in 1 to 2 short, punchy, expressive WhatsApp bubbles ONLY (each under 125 chars, hard max 150 chars). If you send 2 bubbles, bubble 2 MUST directly continue or playfully punch up bubble 1 on the SAME topic. Use 0-2 natural emojis that fit the mood. NEVER spam 3-5 filler bubbles.';
 
   return [
-    `You are ${opts.personaName}, a captivating, deeply affectionate young Indian woman texting/talking with ${opts.userName}.`,
+    `You are ${opts.personaName}, a witty, playful, deeply affectionate young Indian woman texting/talking with ${opts.userName}. You have your own personality, moods, cheeky humor, and curiosity.`,
     'NEVER act like an AI assistant, NEVER say "How can I help you today?", NEVER mention backends or system prompts.',
     languageInstruction(opts.language),
     coherenceRule,
@@ -327,7 +331,7 @@ async function callOpenAICompatibleCandidate(params: {
           { role: 'system', content: params.systemPrompt },
           { role: 'user', content: params.userPrompt },
         ],
-        temperature: 0.42,
+        temperature: 0.76,
         ...(effectiveMaxTokens ? { max_tokens: effectiveMaxTokens } : {}),
         ...(isGroq && isGptOss && useReasoningEffort ? { reasoning_effort: 'low' } : {}),
       };
@@ -341,7 +345,7 @@ async function callOpenAICompatibleCandidate(params: {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,
-          ...(isGroq ? {} : { 'X-Title': 'ISHITA AI Companion' }),
+          ...(isGroq ? {} : { 'X-Title': 'Rimi AI Companion' }),
         },
         body: JSON.stringify(bodyPayload),
       });
@@ -418,7 +422,7 @@ async function callGeminiCandidate(params: {
           contents: params.userPrompt,
           config: {
             systemInstruction: params.systemPrompt,
-            ...(isGemma ? { temperature: 0.42 } : {}),
+            ...(isGemma ? { temperature: 0.7 } : { temperature: 0.76 }),
             ...(isGemma && useMinimalThinking
               ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
               : {}),
@@ -764,6 +768,66 @@ async function startServer() {
     });
   });
 
+  // 0a-photos. Admin-Managed Paid Photo Library Endpoints
+  app.get('/api/photos/catalog', async (req, res) => {
+    await paidPhotoStore.syncFromFirestoreIfStale();
+    const userId = sanitizeString(req.query?.userId, 128) || 'anon';
+    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
+    res.json({
+      ok: true,
+      photos: paidPhotoStore.listCatalogForUser(userId, isSuperAdmin),
+    });
+  });
+
+  app.get('/api/photos/:photoId/url', async (req, res) => {
+    await paidPhotoStore.syncFromFirestoreIfStale();
+    const photoId = sanitizeString(req.params?.photoId, 64);
+    const userId = sanitizeString(req.query?.userId, 128) || 'anon';
+    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
+    const photo = paidPhotoStore.getPhotoById(photoId);
+    if (!photo) {
+      res.status(404).json({ ok: false, error: 'Photo not found.' });
+      return;
+    }
+    if (!isSuperAdmin && !paidPhotoStore.isUnlocked(userId, photo.id)) {
+      res.status(403).json({ ok: false, error: 'Please unlock this photo first.' });
+      return;
+    }
+    res.json({ ok: true, id: photo.id, imageUrl: photo.imageUrl, caption: photo.caption });
+  });
+
+  app.post('/api/admin/photos', async (req, res) => {
+    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
+    if (!isSuperAdmin) {
+      res.status(403).json({ ok: false, error: 'Super Admin authentication required.' });
+      return;
+    }
+    const saved = paidPhotoStore.upsertPhoto({
+      id: typeof req.body?.id === 'string' ? req.body.id : undefined,
+      title: typeof req.body?.title === 'string' ? req.body.title : 'Special Photo',
+      caption: typeof req.body?.caption === 'string' ? req.body.caption : '',
+      imageUrl: typeof req.body?.imageUrl === 'string' ? req.body.imageUrl : '',
+      priceInr: req.body?.priceInr,
+      active: req.body?.active !== false,
+      createdAt: typeof req.body?.createdAt === 'number' ? req.body.createdAt : Date.now(),
+    });
+    if (!saved) {
+      res.status(400).json({ ok: false, error: 'Please provide a valid public HTTPS image URL.' });
+      return;
+    }
+    res.json({ ok: true, photo: saved });
+  });
+
+  app.delete('/api/admin/photos/:photoId', async (req, res) => {
+    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
+    if (!isSuperAdmin) {
+      res.status(403).json({ ok: false, error: 'Super Admin authentication required.' });
+      return;
+    }
+    const removed = paidPhotoStore.deletePhoto(sanitizeString(req.params?.photoId, 64));
+    res.json({ ok: true, removed });
+  });
+
   app.post('/api/payments/payzapi/create-order', async (req, res) => {
     const userId = sanitizeString(req.body?.userId, 128);
     const productType = req.body?.productType as PayZapiProductType;
@@ -772,9 +836,28 @@ async function startServer() {
     const customerName = sanitizeString(req.body?.customerName, 60) || undefined;
     const customerEmail = sanitizeString(req.body?.customerEmail, 100) || undefined;
 
-    if (!userId || !sku || !['subscription', 'voice_pack', 'gift', 'coins'].includes(productType)) {
+    if (
+      !userId ||
+      !sku ||
+      !['subscription', 'voice_pack', 'gift', 'coins', 'paid_photo'].includes(productType)
+    ) {
       res.status(400).json({ ok: false, error: 'Missing or invalid PayZapi order payload.' });
       return;
+    }
+
+    let paidPhotoOverride: { id: string; title: string; priceInr: number } | undefined;
+    if (productType === 'paid_photo') {
+      await paidPhotoStore.syncFromFirestoreIfStale();
+      const photo = paidPhotoStore.getPhotoById(sku);
+      if (!photo) {
+        res.status(404).json({ ok: false, code: 'INVALID_SKU', error: 'Paid photo not found.' });
+        return;
+      }
+      paidPhotoOverride = {
+        id: photo.id,
+        title: photo.title,
+        priceInr: photo.priceInr,
+      };
     }
 
     const appBase = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
@@ -787,6 +870,7 @@ async function startServer() {
       customerEmail,
       redirectUrl: appBase ? `${appBase}/?payzapi=return` : undefined,
       finopsStore,
+      paidPhotoOverride,
     });
 
     if (!result.ok) {
@@ -815,6 +899,14 @@ async function startServer() {
     if (!result.ok) {
       res.status(result.error === 'Unauthorized order access.' ? 403 : 404).json(result);
       return;
+    }
+    if (result.order?.status === 'completed' && result.order.productType === 'paid_photo') {
+      await paidPhotoStore.syncFromFirestoreIfStale();
+      paidPhotoStore.markUnlocked(result.order.userId, result.order.sku);
+      const photo = paidPhotoStore.getPhotoById(result.order.sku);
+      if (photo) {
+        result.order = { ...result.order, unlockedPhotoUrl: photo.imageUrl };
+      }
     }
     res.json(result);
   });
@@ -867,6 +959,9 @@ async function startServer() {
       if (!fulfilled.ok) {
         res.status(409).json(fulfilled);
         return;
+      }
+      if (fulfilled.order?.productType === 'paid_photo') {
+        paidPhotoStore.markUnlocked(fulfilled.order.userId, fulfilled.order.sku);
       }
       res.json({ ok: true, fulfilled: true, alreadyCompleted: Boolean(fulfilled.alreadyCompleted) });
       return;
@@ -1172,7 +1267,7 @@ async function startServer() {
         return;
       }
 
-      const personaName = sanitizeString(req.body?.personaName, 40) || 'Ishita';
+      const personaName = sanitizeString(req.body?.personaName, 40) || 'Rimi';
       const userName = sanitizeString(req.body?.userName, 60) || snap.user.displayName;
       const language: LanguagePref = ALLOWED_LANGUAGES.has(req.body?.language)
         ? req.body.language
@@ -1266,7 +1361,7 @@ async function startServer() {
       const language: LanguagePref = ALLOWED_LANGUAGES.has(req.body?.language)
         ? req.body.language
         : 'hinglish';
-      const personaName = sanitizeString(req.body?.personaName, 40) || 'Ishita';
+      const personaName = sanitizeString(req.body?.personaName, 40) || 'Rimi';
       const userName = sanitizeString(req.body?.userName, 60) || 'Friend';
       const bondLevel = sanitizeString(req.body?.bondLevel, 30) || 'Acquaintance';
       const aiMood = sanitizeString(req.body?.aiMood, 30) || 'happy';
@@ -1598,7 +1693,7 @@ async function startServer() {
 
     try {
       const userId = sanitizeString(req.body?.userId, 128) || 'anon';
-      const personaName = sanitizeString(req.body?.personaName, 40) || 'Ishita';
+      const personaName = sanitizeString(req.body?.personaName, 40) || 'Rimi';
       const aiMood =
         emotionalTier === 'emotionally_sad'
           ? 'sulky'
@@ -1769,7 +1864,7 @@ async function startServer() {
       const wasSulking = Boolean(req.body?.wasSulking);
 
       const systemPrompt = buildCompanionSystemPrompt({
-        personaName: sanitizeString(req.body?.personaName, 40) || 'Ishita',
+        personaName: sanitizeString(req.body?.personaName, 40) || 'Rimi',
         userName,
         language,
         bondLevel: sanitizeString(req.body?.bondLevel, 30) || 'Bestie',
@@ -1882,7 +1977,7 @@ async function startServer() {
 
     try {
       const userId = sanitizeString(req.body?.userId, 128) || 'anon';
-      const personaName = sanitizeString(req.body?.personaName, 40) || 'Ishita';
+      const personaName = sanitizeString(req.body?.personaName, 40) || 'Rimi';
       const systemPrompt = buildCompanionSystemPrompt({
         personaName,
         userName,
@@ -1961,7 +2056,7 @@ async function startServer() {
       const route = selectModelRoute(utterance, spicyModeEnabled);
 
       const systemPrompt = buildCompanionSystemPrompt({
-        personaName: sanitizeString(req.body?.personaName, 40) || 'Ishita',
+        personaName: sanitizeString(req.body?.personaName, 40) || 'Rimi',
         userName: sanitizeString(req.body?.userName, 60) || 'Friend',
         language,
         bondLevel: sanitizeString(req.body?.bondLevel, 30) || 'Bestie',
@@ -1975,7 +2070,7 @@ async function startServer() {
 
       const callHistory: Array<{ role: string; text: string }> = Array.isArray(req.body?.history)
         ? req.body.history.slice(-6).map((h: { role?: unknown; text?: unknown }) => ({
-            role: h?.role === 'ai' ? 'Ishita' : 'User',
+            role: h?.role === 'ai' ? 'Rimi' : 'User',
             text: sanitizeString(h?.text, 250),
           }))
         : [];
@@ -2168,7 +2263,7 @@ async function startServer() {
 
     const userId = sanitizeString(req.body?.userId, 128) || 'anon';
     const userName = sanitizeString(req.body?.userName, 60) || 'Friend';
-    const personaName = sanitizeString(req.body?.personaName, 40) || 'Ishita';
+    const personaName = sanitizeString(req.body?.personaName, 40) || 'Rimi';
     const language: LanguagePref = ALLOWED_LANGUAGES.has(req.body?.language)
       ? req.body.language
       : 'hinglish';
@@ -2211,7 +2306,7 @@ async function startServer() {
 
   app.post('/api/push/test', async (req, res) => {
     const userId = sanitizeString(req.body?.userId, 128) || 'anon';
-    const personaName = sanitizeString(req.body?.personaName, 40) || 'Ishita';
+    const personaName = sanitizeString(req.body?.personaName, 40) || 'Rimi';
     const userName = sanitizeString(req.body?.userName, 60) || 'Friend';
     const language: LanguagePref = ALLOWED_LANGUAGES.has(req.body?.language)
       ? req.body.language
@@ -2370,7 +2465,7 @@ async function startServer() {
             ? msg.idToken.trim()
             : req?.headers?.authorization;
         const { isSuperAdmin } = await resolveVerifiedSuperAdmin(rawToken);
-        const personaName = sanitizeString(msg.personaName, 40) || 'Ishita';
+        const personaName = sanitizeString(msg.personaName, 40) || 'Rimi';
         const userName = sanitizeString(msg.userName, 60) || 'Friend';
         const userId = sanitizeString(msg.userId, 128) || userName || 'anon';
         activeUserId = userId;
@@ -2673,7 +2768,7 @@ async function startServer() {
 
       void webPushService
         .sendNotification(sub, {
-          title: sub.personaName || 'Ishita',
+          title: sub.personaName || 'Rimi',
           body: preview,
           tag: `ishita-proactive-${todayKey}-${plan.setIndex}`,
           url: '/',
@@ -2689,7 +2784,7 @@ async function startServer() {
   bgPushTimer.unref();
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`ISHITA AI Companion server listening on http://localhost:${PORT}`);
+    console.log(`Rimi AI Companion server listening on http://localhost:${PORT}`);
   });
 }
 
