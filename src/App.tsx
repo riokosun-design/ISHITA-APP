@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Ban,
@@ -22,7 +29,21 @@ import { ChatComposer } from './components/ChatComposer';
 import { ChatMessageList } from './components/ChatMessageList';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GiftSheet } from './components/GiftSheet';
+import { GuestSignInModal } from './components/GuestSignInModal';
 import { HeaderMoodPicker } from './components/HeaderMoodPicker';
+import {
+  GUEST_PREVIEW_MAX_MESSAGES,
+  clearGuestPreviewMsgCount,
+  clearPendingGoogleOnboard,
+  formatFirebaseAuthError,
+  getGuestPreviewQuota,
+  isGuestPreviewSession,
+  isInCrossOriginIframe,
+  loadPendingGoogleOnboard,
+  readGuestPreviewMsgCount,
+  savePendingGoogleOnboard,
+  writeGuestPreviewMsgCount,
+} from './engine/guestPreviewLimit';
 import { getAuthHeaders } from './lib/authHeaders';
 import { MemoriesModal } from './components/MemoriesModal';
 import { NavigationDrawer } from './components/NavigationDrawer';
@@ -257,6 +278,11 @@ function CompanionApp() {
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorIsUnauthorizedDomain, setAuthErrorIsUnauthorizedDomain] = useState(false);
+  const [guestSignInModalOpen, setGuestSignInModalOpen] = useState(false);
+  const [guestPreviewMsgCount, setGuestPreviewMsgCount] = useState<number>(() =>
+    readGuestPreviewMsgCount(),
+  );
 
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [companion, setCompanion] = useState<CompanionState | null>(null);
@@ -467,6 +493,9 @@ function CompanionApp() {
   const pendingOnboardRef = useRef<{ name: string; dob: string; language: LanguagePref } | null>(
     null,
   );
+  const guestPreviewMsgCountRef = useRef<number>(guestPreviewMsgCount);
+  const openGuestModalAfterBatchRef = useRef(false);
+  const guestModalTimerRef = useRef<number | null>(null);
   const pendingBatchRef = useRef<ChatMessage[]>([]);
   const batchTimerRef = useRef<number | null>(null);
   const autoOfflineTimerRef = useRef<number | null>(null);
@@ -485,6 +514,10 @@ function CompanionApp() {
   const quotaWindowRef = useRef<QuotaWindowState>(quotaWindow);
   const flushPendingUserBatchRef = useRef<() => Promise<void>>(async () => {});
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    guestPreviewMsgCountRef.current = guestPreviewMsgCount;
+  }, [guestPreviewMsgCount]);
 
   useEffect(() => {
     userProfileRef.current = userProfile;
@@ -576,6 +609,11 @@ function CompanionApp() {
   }, [authReady]);
 
   const isFirebaseSynced = Boolean(firebaseUser && userProfile && userProfile.uid === firebaseUser.uid);
+  const isGuestPreview = isGuestPreviewSession({
+    uid: userProfile?.uid,
+    hasFirebaseUser: Boolean(firebaseUser),
+  });
+  const guestPreviewQuota = getGuestPreviewQuota(guestPreviewMsgCount, isGuestPreview);
 
   const isSuperAdmin = useMemo(
     () =>
@@ -640,6 +678,7 @@ function CompanionApp() {
 
   // Native Android hardware/gesture Back Button: closes open modals/drawer/pages cleanly before minimizing app
   const backStateRef = useRef({
+    guestSignInModalOpen: false,
     viewerOpen: false,
     photoGalleryOpen: false,
     reportOpen: false,
@@ -655,6 +694,7 @@ function CompanionApp() {
     activePage: 'chat' as string,
   });
   backStateRef.current = {
+    guestSignInModalOpen,
     viewerOpen,
     photoGalleryOpen,
     reportOpen,
@@ -673,6 +713,10 @@ function CompanionApp() {
     if (!isNativeAndroidApp()) return;
     return registerNativeBackButton(() => {
       const s = backStateRef.current;
+      if (s.guestSignInModalOpen) {
+        setGuestSignInModalOpen(false);
+        return true;
+      }
       if (s.viewerOpen) {
         setViewerOpen(false);
         return true;
@@ -742,16 +786,40 @@ function CompanionApp() {
     }
   }, [isFirebaseSynced, userProfile, companion, messages, memories, localTransactions]);
 
-  // Boot: Check ?autostart=1 or saved guest session, and subscribe to Firebase Auth
+  // Boot: Check ?autostart=1 or saved guest session, handle Google redirect return, and subscribe to Firebase Auth
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const autostart = params.get('autostart') === '1';
+
+    // Restore any onboarding prefs saved right before a mobile redirect sign-in
+    const storedPendingPrefs = loadPendingGoogleOnboard();
+    if (storedPendingPrefs && !pendingOnboardRef.current) {
+      pendingOnboardRef.current = storedPendingPrefs;
+    }
+
+    // Complete Google Sign-In redirect flow on mobile/WebView browsers if returning from Google
+    void getRedirectResult(auth)
+      .then((result) => {
+        if (result?.user) {
+          setAuthError(null);
+          setAuthErrorIsUnauthorizedDomain(false);
+          setGuestSignInModalOpen(false);
+          clearGuestPreviewMsgCount();
+          setGuestPreviewMsgCount(0);
+          guestPreviewMsgCountRef.current = 0;
+        }
+      })
+      .catch((err) => {
+        const mapped = formatFirebaseAuthError(err);
+        setAuthError(mapped.message);
+        setAuthErrorIsUnauthorizedDomain(mapped.isUnauthorizedDomain);
+      });
 
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
       if (fbUser) {
         try {
-          const prefs = pendingOnboardRef.current;
+          const prefs = pendingOnboardRef.current || loadPendingGoogleOnboard();
           const { user, companion: comp } = await ensureFirestoreUserAndCompanion({
             uid: fbUser.uid,
             name: prefs?.name || fbUser.displayName?.split(' ')[0] || 'Friend',
@@ -760,6 +828,14 @@ function CompanionApp() {
             languagePref: prefs?.language || 'hinglish',
             defaultPersonaName: globalConfigRef.current.personaName || 'Rimi',
           });
+          pendingOnboardRef.current = null;
+          clearPendingGoogleOnboard();
+          clearGuestPreviewMsgCount();
+          setGuestPreviewMsgCount(0);
+          guestPreviewMsgCountRef.current = 0;
+          setGuestSignInModalOpen(false);
+          setAuthError(null);
+          setAuthErrorIsUnauthorizedDomain(false);
           // Seamless rename migration + never restore stale 'typing' status on reload
           const isLegacyName =
             comp.personaName === 'Tara' ||
@@ -803,6 +879,7 @@ function CompanionApp() {
         } catch (err) {
           console.error('Firestore bootstrap error:', err);
           setAuthError('Could not sync profile from Firestore.');
+          setAuthErrorIsUnauthorizedDomain(false);
         }
       } else {
         const savedGuest = loadGuestSnapshot();
@@ -838,6 +915,11 @@ function CompanionApp() {
                 ? 'online'
                 : savedGuest.companion.aiStatus,
           };
+          const existingUserMsgCount = savedGuest.messages.filter((m) => m.sender === 'user').length;
+          const syncedCount = Math.max(readGuestPreviewMsgCount(), existingUserMsgCount);
+          writeGuestPreviewMsgCount(syncedCount);
+          setGuestPreviewMsgCount(syncedCount);
+          guestPreviewMsgCountRef.current = syncedCount;
           setUserProfile(migratedGuestUser);
           setCompanion(migratedGuestComp);
           setMessages(savedGuest.messages);
@@ -856,6 +938,9 @@ function CompanionApp() {
           );
           const guestComp = createDefaultCompanionState(uid, globalConfigRef.current.personaName);
           const seedMsgs = createSeedMessages(uid, 'hinglish', guestUser.name);
+          const syncedCount = readGuestPreviewMsgCount();
+          setGuestPreviewMsgCount(syncedCount);
+          guestPreviewMsgCountRef.current = syncedCount;
           setUserProfile(guestUser);
           setCompanion(guestComp);
           setMessages(seedMsgs);
@@ -893,10 +978,11 @@ function CompanionApp() {
     };
   }, [authReady, isFirebaseSynced, firebaseUid]);
 
-  // Cleanup debounce timer on unmount
+  // Cleanup debounce & modal timers on unmount
   useEffect(() => {
     return () => {
       if (batchTimerRef.current) window.clearTimeout(batchTimerRef.current);
+      if (guestModalTimerRef.current) window.clearTimeout(guestModalTimerRef.current);
     };
   }, []);
 
@@ -907,15 +993,35 @@ function CompanionApp() {
   }) => {
     setAuthLoading(true);
     setAuthError(null);
+    setAuthErrorIsUnauthorizedDomain(false);
     pendingOnboardRef.current = opts;
+    savePendingGoogleOnboard(opts);
     try {
+      // Prefer popup (works seamlessly in desktop browsers & AI Studio iframe).
       await signInWithPopup(auth, googleProvider);
+      setGuestSignInModalOpen(false);
+      setAuthError(null);
+      setAuthErrorIsUnauthorizedDomain(false);
     } catch (err) {
-      setAuthError(
-        err instanceof Error
-          ? err.message.replace('Firebase: ', '')
-          : 'Google Sign-In was cancelled.',
-      );
+      const mapped = formatFirebaseAuthError(err);
+      if (mapped.shouldFallbackToRedirect && !isInCrossOriginIframe()) {
+        try {
+          setAuthError(mapped.message);
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const redirectMapped = formatFirebaseAuthError(redirectErr);
+          setAuthError(redirectMapped.message);
+          setAuthErrorIsUnauthorizedDomain(redirectMapped.isUnauthorizedDomain);
+          showNotice(redirectMapped.message);
+        }
+      } else {
+        setAuthError(mapped.message);
+        setAuthErrorIsUnauthorizedDomain(mapped.isUnauthorizedDomain);
+        if (userProfileRef.current?.uid === 'guest_preview_user') {
+          setGuestSignInModalOpen(true);
+        }
+      }
     } finally {
       setAuthLoading(false);
     }
@@ -938,6 +1044,11 @@ function CompanionApp() {
     const guestComp = createDefaultCompanionState(uid, globalConfigRef.current.personaName);
     const seedMsgs = createSeedMessages(uid, opts.language, guestUser.name);
     const seedMems = createSeedMemories(uid);
+    const existingCount = readGuestPreviewMsgCount();
+    setGuestPreviewMsgCount(existingCount);
+    guestPreviewMsgCountRef.current = existingCount;
+    setAuthError(null);
+    setAuthErrorIsUnauthorizedDomain(false);
     setUserProfile(guestUser);
     setCompanion(guestComp);
     setMessages(seedMsgs);
@@ -950,6 +1061,10 @@ function CompanionApp() {
       await signOut(auth);
     }
     localStorage.removeItem(GUEST_STORAGE_KEY);
+    clearPendingGoogleOnboard();
+    setGuestSignInModalOpen(false);
+    setAuthError(null);
+    setAuthErrorIsUnauthorizedDomain(false);
     setActivePage('chat');
     setUserProfile(null);
     setCompanion(null);
@@ -1485,7 +1600,25 @@ function CompanionApp() {
       });
     } finally {
       processingBatchRef.current = false;
-      // If the user sent more messages while Ishita was replying, process them next!
+      // After the 5th Instant Preview reply arrives, show the Google Sign-In popup smoothly
+      if (openGuestModalAfterBatchRef.current) {
+        openGuestModalAfterBatchRef.current = false;
+        if (guestModalTimerRef.current) {
+          window.clearTimeout(guestModalTimerRef.current);
+          guestModalTimerRef.current = null;
+        }
+        window.setTimeout(() => {
+          if (
+            isGuestPreviewSession({
+              uid: userProfileRef.current?.uid,
+              hasFirebaseUser: Boolean(auth.currentUser),
+            })
+          ) {
+            setGuestSignInModalOpen(true);
+          }
+        }, 650);
+      }
+      // If the user sent more messages while Rimi was replying, process them next!
       if (pendingBatchRef.current.length > 0 && !manualOfflineHoldRef.current) {
         if (batchTimerRef.current) window.clearTimeout(batchTimerRef.current);
         batchTimerRef.current = window.setTimeout(() => {
@@ -1511,6 +1644,16 @@ function CompanionApp() {
     const currentUser = userProfileRef.current;
     const currentComp = companionRef.current;
     if (!currentUser || !currentComp) return;
+
+    // Instant Preview strict 5-message limit (applies before super-admin preview shortcut)
+    const isCurrentGuest = isGuestPreviewSession({
+      uid: currentUser.uid,
+      hasFirebaseUser: Boolean(firebaseUser),
+    });
+    if (isCurrentGuest && guestPreviewMsgCountRef.current >= GUEST_PREVIEW_MAX_MESSAGES) {
+      setGuestSignInModalOpen(true);
+      return;
+    }
 
     const currentIsSuperAdmin = isSuperAdminUser({
       email: firebaseUser?.email || currentUser.email,
@@ -1595,6 +1738,30 @@ function CompanionApp() {
     if (replyTarget) setReplyTarget(null);
     // Normal chats stay local on phone; safety-flagged messages mirror to Firestore for moderation
     await appendMessage(userMsg, creep.flagged);
+
+    // Track Instant Preview message count persistently (survives refresh & message deletion)
+    if (isCurrentGuest) {
+      const nextGuestCount = guestPreviewMsgCountRef.current + 1;
+      guestPreviewMsgCountRef.current = nextGuestCount;
+      setGuestPreviewMsgCount(nextGuestCount);
+      writeGuestPreviewMsgCount(nextGuestCount);
+      if (nextGuestCount >= GUEST_PREVIEW_MAX_MESSAGES) {
+        openGuestModalAfterBatchRef.current = true;
+        if (guestModalTimerRef.current) window.clearTimeout(guestModalTimerRef.current);
+        guestModalTimerRef.current = window.setTimeout(() => {
+          guestModalTimerRef.current = null;
+          if (
+            isGuestPreviewSession({
+              uid: userProfileRef.current?.uid,
+              hasFirebaseUser: Boolean(auth.currentUser),
+            })
+          ) {
+            openGuestModalAfterBatchRef.current = false;
+            setGuestSignInModalOpen(true);
+          }
+        }, 4500);
+      }
+    }
 
     let nextRiskScore = currentUser.riskScore || 0;
     let nextFlagCount = currentUser.flagCount || 0;
@@ -1781,6 +1948,16 @@ function CompanionApp() {
 
   // Voice Note recording -> Server transcription (Groq Whisper / Gemini) -> sends as voice note message
   const handleSendVoiceNote = async (blob: Blob, durationSec: number) => {
+    if (
+      isGuestPreviewSession({
+        uid: userProfileRef.current?.uid,
+        hasFirebaseUser: Boolean(firebaseUser),
+      }) &&
+      guestPreviewMsgCountRef.current >= GUEST_PREVIEW_MAX_MESSAGES
+    ) {
+      setGuestSignInModalOpen(true);
+      return;
+    }
     try {
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -3270,6 +3447,7 @@ function CompanionApp() {
           onGoogleSignIn={handleGoogleSignIn}
           onGuestContinue={handleGuestContinue}
           authError={authError}
+          authErrorIsUnauthorizedDomain={authErrorIsUnauthorizedDomain}
           loading={authLoading}
         />
       ) : isBlockedAccount ? (
@@ -3672,6 +3850,28 @@ function CompanionApp() {
                 onUnlockPaidPhoto={(msg) => void handleUnlockPaidPhoto(msg)}
               />
 
+              {/* Compact Instant Preview remaining-messages bar */}
+              {isGuestPreview && (
+                <div
+                  data-testid="guest-preview-bar"
+                  className="shrink-0 px-3 sm:px-5 py-1.5 bg-purple-500/8 dark:bg-purple-500/12 border-t border-purple-500/20 flex items-center justify-between gap-2 text-[11px]"
+                >
+                  <span className="text-zinc-700 dark:text-zinc-300 truncate">
+                    {guestPreviewQuota.reachedLimit
+                      ? `Preview limit reached (${guestPreviewQuota.used}/${guestPreviewQuota.limit}). Sign in to keep chatting.`
+                      : `Instant Preview: ${guestPreviewQuota.remaining}/${guestPreviewQuota.limit} free messages left`}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="guest-preview-signin-cta"
+                    onClick={() => setGuestSignInModalOpen(true)}
+                    className="shrink-0 px-2.5 py-1 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 font-semibold text-[11px] hover:opacity-90 transition-opacity cursor-pointer"
+                  >
+                    Sign in
+                  </button>
+                </div>
+              )}
+
               {/* Unlocked Multi-Send Composer (locks cleanly at 0 remaining daily msgs) */}
               <ChatComposer
                 onSendMessage={(text) => void handleSendMessage(text)}
@@ -3757,6 +3957,26 @@ function CompanionApp() {
               }
             }}
             onPaymentVerified={handlePayZapiVerified}
+          />
+
+          <GuestSignInModal
+            open={guestSignInModalOpen}
+            usedMessages={guestPreviewMsgCount}
+            maxMessages={GUEST_PREVIEW_MAX_MESSAGES}
+            personaName={effectivePersonaName}
+            userName={userProfile.name}
+            avatarUrl={effectiveAvatarUrl}
+            authError={authError}
+            authErrorIsUnauthorizedDomain={authErrorIsUnauthorizedDomain}
+            loading={authLoading}
+            onClose={() => setGuestSignInModalOpen(false)}
+            onGoogleSignIn={() =>
+              handleGoogleSignIn({
+                name: userProfile.name,
+                dob: userProfile.dob,
+                language: userProfile.languagePref,
+              })
+            }
           />
 
           <MemoriesModal

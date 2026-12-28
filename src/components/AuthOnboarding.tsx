@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Calendar,
   Check,
+  Copy,
   Globe,
   ShieldCheck,
   Sparkles,
@@ -19,6 +21,7 @@ interface AuthOnboardingProps {
   onGoogleSignIn: (opts: { name: string; dob: string; language: LanguagePref }) => Promise<void>;
   onGuestContinue: (opts: { name: string; dob: string; language: LanguagePref }) => void;
   authError: string | null;
+  authErrorIsUnauthorizedDomain?: boolean;
   loading: boolean;
 }
 
@@ -64,6 +67,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   onGoogleSignIn,
   onGuestContinue,
   authError,
+  authErrorIsUnauthorizedDomain = false,
   loading,
 }) => {
   const effectiveAvatar = avatarUrl || TARA_AVATAR_URL;
@@ -75,6 +79,20 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   const [ageConfirmed, setAgeConfirmed] = useState(true);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
+  const [copiedHost, setCopiedHost] = useState(false);
+  const currentHost =
+    typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '';
+
+  const handleCopyHost = async () => {
+    if (!currentHost || !navigator?.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(currentHost);
+      setCopiedHost(true);
+      window.setTimeout(() => setCopiedHost(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const computedAge = useMemo(() => computeAgeYears(dob), [dob]);
   const isAdult = useMemo(() => isAge18Plus(dob), [dob]);
@@ -579,9 +597,26 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
                     </div>
 
                     {authError && (
-                      <p role="alert" className="text-xs text-rose-600 dark:text-rose-400 font-medium">
-                        {authError}
-                      </p>
+                      <div
+                        role="alert"
+                        data-testid="onboarding-auth-error"
+                        className="rounded-2xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 text-left space-y-2"
+                      >
+                        <div className="flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300 leading-relaxed">
+                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
+                          <span>{authError}</span>
+                        </div>
+                        {authErrorIsUnauthorizedDomain && currentHost && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyHost()}
+                            className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-800 dark:text-rose-200 transition-colors cursor-pointer"
+                          >
+                            {copiedHost ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                            <span>{copiedHost ? 'Copied!' : `Copy ${currentHost}`}</span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 
