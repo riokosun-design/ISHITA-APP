@@ -47,8 +47,8 @@ export const PostCallUpsellSheet: React.FC<PostCallUpsellSheetProps> = ({
 
   const subcopy = globalPoolExhausted
     ? language === 'bengali'
-      ? `আজকের ফ্রি লাইভ কল কোটা শেষ হয়েছে। ${personaName}-এর সাথে এখনই আবার Gemini 4 Live-এ কথা বলো।`
-      : `Today's free live call pool is full. Reconnect with ${personaName} on Gemini 4 Live right now.`
+      ? `আজকের ফ্রি লাইভ কল কোটা শেষ হয়েছে। ${personaName}-এর সাথে এখনই আবার লাইভ কলে কথা বলো।`
+      : `Today's free live call pool is full. Reconnect with ${personaName} on a live call right now.`
     : language === 'bengali'
       ? `${personaName} এখনো তোমার কণ্ঠ শুনতে চায়। এখনই কলটা কন্টিনিউ করো।`
       : language === 'hindi'
@@ -87,7 +87,7 @@ export const PostCallUpsellSheet: React.FC<PostCallUpsellSheetProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Continue Gemini 4 Live Call"
+          aria-label="Continue Live Call"
           data-testid="post-call-upsell-sheet"
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >

@@ -69,8 +69,8 @@ jobs:
           VITE_API_BASE_URL: ${{ vars.API_BASE_URL || 'https://ishita-app.onrender.com' }}
         run: npm run build
 
-      - name: Install Capacitor CLI & Android runtime (CI only)
-        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+      - name: Install Capacitor CLI & Native Android Plugins (CI only)
+        run: npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7 @capacitor/app@7 @capacitor/haptics@7 @capacitor/status-bar@7 @capacitor/keyboard@7
 
       - name: Preserve reference Kotlin module & generate fresh Capacitor Android project
         run: |
@@ -102,6 +102,9 @@ jobs:
               "android.permission.MODIFY_AUDIO_SETTINGS",
               "android.permission.POST_NOTIFICATIONS",
               "android.permission.VIBRATE",
+              "android.permission.RECEIVE_BOOT_COMPLETED",
+              "android.permission.WAKE_LOCK",
+              "android.permission.SCHEDULE_EXACT_ALARM",
           ]
           missing_perms = [
               f'    <uses-permission android:name="{p}" />'
@@ -131,8 +134,42 @@ jobs:
                   1,
               )
 
+          # Hardening: block adb backup extraction, disable cleartext HTTP, attach strict network_security_config
+          import re
+          if 'android:allowBackup=' in text:
+              text = re.sub(r'android:allowBackup="[^"]*"', 'android:allowBackup="false"', text, count=1)
+          else:
+              text = text.replace('<application', '<application\n        android:allowBackup="false"', 1)
+
+          if 'android:usesCleartextTraffic=' in text:
+              text = re.sub(r'android:usesCleartextTraffic="[^"]*"', 'android:usesCleartextTraffic="false"', text, count=1)
+          else:
+              text = text.replace('<application', '<application\n        android:usesCleartextTraffic="false"', 1)
+
+          if 'android:networkSecurityConfig=' not in text:
+              text = text.replace(
+                  '<application',
+                  '<application\n        android:networkSecurityConfig="@xml/network_security_config"',
+                  1,
+              )
+
           manifest_path.write_text(text, encoding="utf-8")
-          print("Patched AndroidManifest.xml successfully.")
+
+          # Generate strict Network Security Config (blocks user-installed MITM proxy certs & cleartext HTTP)
+          nsc_path = Path("android/app/src/main/res/xml/network_security_config.xml")
+          nsc_path.parent.mkdir(parents=True, exist_ok=True)
+          nsc_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<network-security-config>\n'
+              '    <base-config cleartextTrafficPermitted="false">\n'
+              '        <trust-anchors>\n'
+              '            <certificates src="system" />\n'
+              '        </trust-anchors>\n'
+              '    </base-config>\n'
+              '</network-security-config>\n'
+          )
+          nsc_path.write_text(nsc_xml, encoding="utf-8")
+          print("Patched AndroidManifest.xml and generated strict network_security_config.xml successfully.")
           EOF
 
       - name: Enable true Android Edge-to-Edge Full-Screen UI (transparent status & nav bars)
@@ -189,6 +226,7 @@ jobs:
               "import android.os.Build;\n"
               "import android.os.Bundle;\n"
               "import android.view.Window;\n"
+              "import android.webkit.WebView;\n"
               "import androidx.core.view.WindowCompat;\n"
               "import androidx.core.view.WindowInsetsControllerCompat;\n"
               "import com.getcapacitor.BridgeActivity;\n\n"
@@ -196,6 +234,8 @@ jobs:
               "    @Override\n"
               "    protected void onCreate(Bundle savedInstanceState) {\n"
               "        super.onCreate(savedInstanceState);\n"
+              "        // Defense-in-depth: always block remote WebView DevTools inspection\n"
+              "        WebView.setWebContentsDebuggingEnabled(false);\n"
               "        Window window = getWindow();\n"
               "        WindowCompat.setDecorFitsSystemWindows(window, false);\n"
               "        window.setStatusBarColor(Color.TRANSPARENT);\n"
@@ -270,7 +310,19 @@ jobs:
               fg_canvas = fg_base.resize((fg_sz, fg_sz), Image.Resampling.LANCZOS)
               fg_canvas.save(out_dir / "ic_launcher_foreground.png")
 
-          print("Generated all new ISHITA launcher icons.")
+          # Crisp monochrome white notification icon for Android status bar (res/drawable/ic_stat_ishita.png)
+          drawable_dir = res_dir / "drawable"
+          drawable_dir.mkdir(parents=True, exist_ok=True)
+          notif_sz = 96
+          notif_img = Image.new("RGBA", (notif_sz, notif_sz), (0, 0, 0, 0))
+          nd = ImageDraw.Draw(notif_img)
+          # Simple glowing heart + sparkle silhouette
+          nd.ellipse((14, 20, 50, 56), fill=(255, 255, 255, 255))
+          nd.ellipse((46, 20, 82, 56), fill=(255, 255, 255, 255))
+          nd.polygon([(17, 46), (79, 46), (48, 82)], fill=(255, 255, 255, 255))
+          notif_img.save(drawable_dir / "ic_stat_ishita.png")
+
+          print("Generated all new ISHITA launcher icons + monochrome notification icon.")
           EOF
 
       - name: Configure app version & optional release signing
@@ -329,8 +381,30 @@ jobs:
                   1,
               )
 
+          # Enable R8 code obfuscation & resource shrinking on release builds
+          content = re.sub(r'minifyEnabled\s+false', 'minifyEnabled true', content)
+          if 'shrinkResources' not in content:
+              content = content.replace(
+                  'minifyEnabled true',
+                  'minifyEnabled true\n            shrinkResources true',
+                  1,
+              )
+
+          proguard_path = Path("android/app/proguard-rules.pro")
+          proguard_extra = (
+              "\n# Keep Capacitor core & native plugins intact under R8 obfuscation\n"
+              "-keep class com.getcapacitor.** { *; }\n"
+              "-keep class com.capacitorjs.** { *; }\n"
+              "-keep class com.ishita.companion.MainActivity { *; }\n"
+              "-keepattributes *Annotation*,Signature,JavascriptInterface\n"
+              "-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }\n"
+          )
+          existing_pg = proguard_path.read_text(encoding="utf-8") if proguard_path.exists() else ""
+          if "com.ishita.companion.MainActivity" not in existing_pg:
+              proguard_path.write_text(existing_pg + proguard_extra, encoding="utf-8")
+
           gradle_path.write_text(content, encoding="utf-8")
-          print(f"Configured build.gradle (versionName={v_name}, versionCode={v_code}, releaseSigning={has_ks}).")
+          print(f"Configured build.gradle (versionName={v_name}, versionCode={v_code}, releaseSigning={has_ks}, r8=true).")
           EOF
 
       - name: Build Signed Release APK (if keystore secrets exist)

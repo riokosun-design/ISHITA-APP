@@ -28,6 +28,8 @@ const NEPALI_RE =
   /\b(timi|tapai|mero|timro|kasto|chha|xa|chhau|garira|sanchai|ramro|maya|kura|bhetau|bhayo|hunchha)\b/i;
 const HINGLISH_RE =
   /\b(tu|tera|teri|tere|tujhe|tujhse|tujhko|merese|terese|mujhse|tum|tumhe|tumse|tumhara|tumhari|aap|mera|meri|mere|kya|kyu|kyun|kaise|kaisi|kar\s*rahe|kar\s*rahi|karta|karti|karega|karegi|batao|bata|suno|sun|accha|achha|theek|thik|pyaar|pyar|payar|yaad|kal|aaj|raat|subah|shaam|bahut|bohot|thoda|abhi|nahi|nehi|nai|haan|ha|hn|bolo|bol|yaa|hain|hoon|hu|pagal|jaan|babu)\b/i;
+const ENGLISH_SENTENCE_RE =
+  /\b(i am|i'm|im going|going to|good night|good morning|good evening|sleep|tired|bye|see you|how are you|what are you|miss you|love you|thank you|thanks|sorry|please|today|tomorrow|yesterday|reached home|just woke|call me|talk later|don't|can't|won't|really|because|actually|nothing much|take care|sweet dreams)\b/i;
 
 const COLLOQUIAL_GLOSSARY_RULES: Array<{ pattern: RegExp; cue: string }> = [
   {
@@ -150,8 +152,8 @@ export function detectLanguageMirrorProfile(
       scriptStyle: 'banglish',
       pronoun: usesTui ? 'tui' : 'tumi',
       promptDirective: usesTui
-        ? 'Mirror in natural modern Kolkata Banglish using close "tui/tor/toke" register (never switch to "tumi/apni"). Clean, typo-free casual spelling.'
-        : 'Mirror in natural modern Kolkata Banglish using warm "tumi/tomar" register. Clean, typo-free casual spelling.',
+        ? 'Mirror in clean, grammatically correct modern Kolkata Banglish using "tui/tor/toke". NEVER mix Hindi words (nahi, abhi, theek, sone, bola, kya, toh). Use natural verbs like "ghumote", "firechis", "chharbo na", "jano".'
+        : 'Mirror in clean, grammatically correct modern Kolkata Banglish using "tumi/tomar". NEVER mix Hindi words (nahi, abhi, theek, sone, bola, kya, tu). Use natural verbs like "ghumote", "firecho", "kemon holo", "jano", "chharbo na".',
     };
   }
 
@@ -204,6 +206,16 @@ export function detectLanguageMirrorProfile(
       pronoun: 'tum',
       promptDirective:
         'Mirror in natural modern Hinglish using casual "tum/tumhara" register. Write clean, grammatically correct casual Hinglish (zero broken grammar, zero poetic clichés).',
+    };
+  }
+
+  // Pure English sentences (e.g. "I am going to sleep bye") should receive crisp English — never broken Banglish/Hinglish!
+  if (ENGLISH_SENTENCE_RE.test(text)) {
+    return {
+      scriptStyle: 'english',
+      pronoun: 'you',
+      promptDirective:
+        'Mirror the user in crisp, warm, natural Indian English with perfect spelling and grammar. Do NOT force Banglish or Hinglish on an English message.',
     };
   }
 

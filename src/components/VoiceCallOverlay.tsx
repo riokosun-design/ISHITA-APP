@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { BACKCHANNEL_FILLERS, LANGUAGE_OPTIONS, TARA_AVATAR_URL } from '../data/catalog';
 import { apiUrl, apiWsUrl } from '../lib/apiBase';
+import { getCurrentFirebaseIdToken } from '../lib/authHeaders';
 import {
   calculateVoiceEndpointing,
   canPlayBackchannel,
@@ -690,7 +691,7 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
     setLiveConnected(false);
     setLiveTranscript('');
     setMicState('initializing');
-    setStatusLabel('Connecting Gemini 4 Live...');
+    setStatusLabel('Connecting live call...');
 
     const meta = callMetaRef.current;
     const ws = new WebSocket(apiWsUrl('/api/live-voice'));
@@ -790,22 +791,27 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
 
     ws.onopen = () => {
       if (cancelled) return;
-      ws.send(
-        JSON.stringify({
-          type: 'init',
-          userId,
-          personaName: meta.personaName,
-          userName: meta.userName,
-          language: meta.language,
-          planTier: meta.planTier,
-          isSuperAdmin: meta.isSuperAdmin,
-          bondLevel: meta.bondLevel,
-          aiMood: meta.aiMood,
-          memories: meta.memories,
-          spicyModeEnabled: meta.spicyModeEnabled,
-          sendGreeting: true,
-        }),
-      );
+      void (async () => {
+        const idToken = await getCurrentFirebaseIdToken();
+        if (cancelled || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(
+          JSON.stringify({
+            type: 'init',
+            userId,
+            idToken: idToken || undefined,
+            personaName: meta.personaName,
+            userName: meta.userName,
+            language: meta.language,
+            planTier: meta.planTier,
+            isSuperAdmin: meta.isSuperAdmin,
+            bondLevel: meta.bondLevel,
+            aiMood: meta.aiMood,
+            memories: meta.memories,
+            spicyModeEnabled: meta.spicyModeEnabled,
+            sendGreeting: true,
+          }),
+        );
+      })();
     };
 
     ws.onmessage = (event) => {
@@ -1327,8 +1333,8 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
             ? 'Microphone muted'
             : useLiveVoice && liveConnected
               ? micState === 'denied'
-                ? 'Gemini 4 Live ready — tap Retry Mic or type below'
-                : 'Gemini 4 Live · Real-time voice active'
+                ? 'Call ready — tap Retry Mic or type below'
+                : 'Live voice connected'
               : micState === 'recording'
                 ? 'Capturing your voice...'
                 : micState === 'transcribing'
@@ -1338,13 +1344,13 @@ export const VoiceCallOverlay: React.FC<VoiceCallOverlayProps> = ({
                     : micState === 'denied'
                       ? 'Mic access blocked — tap Retry Mic or type below'
                       : useLiveVoice
-                        ? 'Connecting Gemini 4 Live...'
+                        ? 'Connecting live call...'
                         : 'Initializing live microphone...'}
         </p>
         {showLowCallWarning && (
           <div className="mt-2 mx-auto max-w-xs text-[11px] text-amber-200 flex items-center justify-center flex-wrap gap-2">
             <span data-testid="call-soft-warning" className="font-mono tabular-nums">
-              {softWarningBanner || `${remainingCallSec}s left on Gemini 4 Live`}
+              {softWarningBanner || `${remainingCallSec}s left on live call`}
             </span>
             {onOpenPlans && (
               <button

@@ -7,6 +7,7 @@ import type {
 } from './finopsConfig';
 import type { LanguagePref } from '../types';
 import { apiUrl } from '../lib/apiBase';
+import { getAuthHeaders } from '../lib/authHeaders';
 
 export interface ServerGiftMemoryItem {
   id: string;
@@ -123,7 +124,10 @@ export async function fetchMonetizationState(params: {
       ...(params.languagePref ? { language: params.languagePref } : {}),
       ...(params.isSuperAdmin ? { isSuperAdmin: '1' } : {}),
     });
-    const res = await fetch(apiUrl(`/api/monetization/state?${qs.toString()}`));
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(apiUrl(`/api/monetization/state?${qs.toString()}`), {
+      headers: authHeaders,
+    });
     if (!res.ok) return null;
     const data = (await res.json()) as Partial<MonetizationStateSnapshot> & {
       ok?: boolean;
@@ -327,9 +331,10 @@ export async function generateVipLoveDiary(params: {
   model?: string;
 }> {
   try {
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(apiUrl('/api/vip-diary'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(params),
     });
     const data = (await res.json()) as {
@@ -467,9 +472,10 @@ export async function issueOfflineLicenseOnServer(params: {
   };
 }> {
   try {
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(apiUrl('/api/offline/license/issue'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(params),
     });
     const data = await res.json();

@@ -3,8 +3,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   CheckCircle2,
   Download,
+  HardDrive,
   Loader2,
   Play,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Trash2,
@@ -65,6 +67,21 @@ function formatBytes(bytes: number): string {
   return `${Math.round(mb)} MB`;
 }
 
+function formatSpeed(bytesPerSec: number): string {
+  if (!bytesPerSec || bytesPerSec <= 0) return '';
+  const mbps = bytesPerSec / (1024 * 1024);
+  if (mbps >= 1) return `${mbps.toFixed(1)} MB/s`;
+  return `${Math.max(1, Math.round(bytesPerSec / 1024))} KB/s`;
+}
+
+function formatEta(etaSeconds: number | null): string {
+  if (etaSeconds === null || etaSeconds <= 0) return '';
+  if (etaSeconds < 60) return `~${etaSeconds}s left`;
+  const mins = Math.floor(etaSeconds / 60);
+  const secs = etaSeconds % 60;
+  return `~${mins}m ${secs}s left`;
+}
+
 export const OfflineAiModal: React.FC<OfflineAiModalProps> = ({
   open,
   onClose,
@@ -73,6 +90,7 @@ export const OfflineAiModal: React.FC<OfflineAiModalProps> = ({
   const [selectedRam, setSelectedRam] = useState<number>(() => detectDefaultRamGb());
   const [engine, setEngine] = useState<OfflineEngineSnapshot>(() => getOfflineEngineSnapshot());
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [justInstalledModel, setJustInstalledModel] = useState<GgufModelSpec | null>(null);
 
   useEffect(() => {
     const unsub = subscribeOfflineEngine(setEngine);
@@ -82,6 +100,8 @@ export const OfflineAiModal: React.FC<OfflineAiModalProps> = ({
   useEffect(() => {
     if (open) {
       void refreshCachedOfflineModels();
+    } else {
+      setJustInstalledModel(null);
     }
   }, [open]);
 
@@ -116,11 +136,13 @@ export const OfflineAiModal: React.FC<OfflineAiModalProps> = ({
   );
 
   const handleDownloadInApp = async (model: GgufModelSpec) => {
+    setJustInstalledModel(null);
     const ok = await downloadOfflineModelInApp(model);
     if (ok) {
       const loaded = await loadOfflineModelIntoMemory(model);
-      if (loaded && onOfflineReady) {
-        onOfflineReady(model);
+      if (loaded) {
+        setJustInstalledModel(model);
+        onOfflineReady?.(model);
       }
     }
   };
@@ -128,6 +150,7 @@ export const OfflineAiModal: React.FC<OfflineAiModalProps> = ({
   const handleUseInApp = async (model: GgufModelSpec) => {
     const ok = await loadOfflineModelIntoMemory(model);
     if (ok) {
+      setJustInstalledModel(model);
       onOfflineReady?.(model);
       onClose();
     }
@@ -242,14 +265,55 @@ export const OfflineAiModal: React.FC<OfflineAiModalProps> = ({
                   <Sparkles className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                   <div className="text-xs leading-relaxed">
                     <div className="font-semibold text-emerald-700 dark:text-emerald-300">
-                      100% Free · Runs Inside Ishita
+                      100% Free · Stored in Private OPFS Vault
                     </div>
                     <p className="text-emerald-800/80 dark:text-emerald-200/80 mt-0.5">
-                      Saves safely inside this app (not Chrome downloads). Once done, chat with Ishita right here even with Wi-Fi &amp; mobile data OFF.
+                      GGUF weights save persistently inside this app&apos;s OPFS storage (never Chrome downloads). Once saved, chat right here even with Wi-Fi &amp; mobile data OFF.
                     </p>
                   </div>
                 </div>
               )}
+
+              {/* OPFS Persistent Storage Status & Quota Bar */}
+              <div
+                data-testid="opfs-storage-bar"
+                className="px-3.5 py-2.5 rounded-2xl bg-zinc-50 dark:bg-[#161619] border border-zinc-200/80 dark:border-zinc-800 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-700 dark:text-zinc-200">
+                    <HardDrive className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span>{engine.opfsSupported ? 'OPFS App Storage' : 'OPFS Unavailable'}</span>
+                  </span>
+                  {engine.opfsPersisted ? (
+                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>Persistent</span>
+                    </span>
+                  ) : (
+                    <span className="text-zinc-500 dark:text-zinc-400 font-medium">
+                      Private Vault
+                    </span>
+                  )}
+                </div>
+                {engine.opfsQuotaBytes > 0 && (
+                  <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-[width] duration-300 ease-out"
+                      style={{
+                        width: `${Math.min(100, Math.max(engine.opfsUsageBytes > 0 ? 3 : 0, Math.round((engine.opfsUsageBytes / engine.opfsQuotaBytes) * 100)))}%`,
+                      }}
+                    />
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+                  <span>{formatBytes(engine.opfsUsageBytes)} saved</span>
+                  <span>
+                    {engine.opfsFreeBytes !== null
+                      ? `${formatBytes(engine.opfsFreeBytes)} free`
+                      : `${engine.cachedUrls.length} model${engine.cachedUrls.length === 1 ? '' : 's'} cached`}
+                  </span>
+                </div>
+              </div>
 
               {engine.lastError && (
                 <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300">
@@ -339,7 +403,7 @@ export const OfflineAiModal: React.FC<OfflineAiModalProps> = ({
                               </span>
                             ) : isCached ? (
                               <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                · Saved
+                                · Saved in OPFS
                               </span>
                             ) : model.uiBadge ? (
                               <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
@@ -352,28 +416,96 @@ export const OfflineAiModal: React.FC<OfflineAiModalProps> = ({
                           </p>
                         </div>
                         <span className="shrink-0 text-xs font-mono font-semibold text-zinc-700 dark:text-zinc-200 bg-white dark:bg-[#232328] px-2.5 py-1 rounded-lg border border-zinc-200/80 dark:border-zinc-700/80">
-                          {formatSizeMb(model.sizeMb)}
+                          {isCached && engine.modelSizesBytes[model.downloadUrl]
+                            ? formatBytes(engine.modelSizesBytes[model.downloadUrl])
+                            : formatSizeMb(model.sizeMb)}
                         </span>
                       </div>
 
-                      {/* Real Byte-by-Byte In-App Download Progress */}
-                      {isDownloadingThis && engine.downloading && (
-                        <div className="mt-3 space-y-1.5">
-                          <div className="h-2.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-rose-600 progress-shimmer transition-all duration-200"
-                              style={{ width: `${Math.max(4, engine.downloading.percent)}%` }}
-                            />
+                      {/* Real Native-Style In-App 0% -> 100% Download Animation */}
+                      {isDownloadingThis && engine.downloading && (() => {
+                        const pct = Math.max(0, Math.min(100, engine.downloading.percent));
+                        const radius = 20;
+                        const circumference = 2 * Math.PI * radius;
+                        const dashOffset = circumference - (pct / 100) * circumference;
+                        const isInstalling = engine.downloading.phase === 'installing';
+                        const speedLabel = formatSpeed(engine.downloading.speedBytesPerSec);
+                        const etaLabel = formatEta(engine.downloading.etaSeconds);
+                        return (
+                          <div className="mt-3 p-3 rounded-xl bg-white dark:bg-[#1e1e22] border border-rose-500/30 space-y-2.5 gpu-layer">
+                            <div className="flex items-center gap-3">
+                              <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
+                                <svg className="w-12 h-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+                                  <circle
+                                    cx="24"
+                                    cy="24"
+                                    r={radius}
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="4"
+                                    className="text-zinc-200 dark:text-zinc-700"
+                                  />
+                                  <circle
+                                    cx="24"
+                                    cy="24"
+                                    r={radius}
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="4"
+                                    strokeLinecap="round"
+                                    strokeDasharray={circumference}
+                                    strokeDashoffset={dashOffset}
+                                    className={`${isInstalling ? 'text-emerald-500' : 'text-rose-500'} transition-[stroke-dashoffset] duration-200 ease-out`}
+                                  />
+                                </svg>
+                                <span
+                                  data-testid={`download-pct-${model.id}`}
+                                  className="absolute text-[11px] font-mono font-bold tabular-nums text-zinc-900 dark:text-zinc-100"
+                                >
+                                  {pct}%
+                                </span>
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                                    {isInstalling
+                                      ? 'Fitting AI inside Ishita...'
+                                      : 'Saving weights to OPFS...'}
+                                  </span>
+                                  {!isInstalling && speedLabel && (
+                                    <span className="text-[10px] font-mono font-semibold text-rose-600 dark:text-rose-400 shrink-0 tabular-nums">
+                                      {speedLabel}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="h-2 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full transition-[width] duration-200 ease-out progress-shimmer ${
+                                      isInstalling ? 'bg-emerald-500' : 'bg-rose-600'
+                                    }`}
+                                    style={{ width: `${Math.max(3, pct)}%` }}
+                                  />
+                                </div>
+                                <div className="flex items-center justify-between text-[10px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+                                  <span>
+                                    {formatBytes(engine.downloading.loaded)} / {formatBytes(engine.downloading.total)}
+                                  </span>
+                                  <span>
+                                    {isInstalling
+                                      ? 'Almost ready'
+                                      : etaLabel || 'Saved in app'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
                           </div>
-                          <div className="flex items-center justify-between text-[11px] text-zinc-600 dark:text-zinc-300 font-mono tabular-nums">
-                            <span>
-                              Saving inside app · {formatBytes(engine.downloading.loaded)} /{' '}
-                              {formatBytes(engine.downloading.total)}
-                            </span>
-                            <span className="font-semibold text-rose-600 dark:text-rose-400">
-                              {engine.downloading.percent}%
-                            </span>
-                          </div>
+                        );
+                      })()}
+
+                      {justInstalledModel?.id === model.id && !isDownloadingThis && isActive && (
+                        <div className="mt-3 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <span>Fitted inside Ishita! Ready to chat offline.</span>
                         </div>
                       )}
 

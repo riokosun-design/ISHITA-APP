@@ -61,7 +61,7 @@ const FOUNDING_PLAN_CARDS: PlanCardDef[] = [
     bonusLiveSecondsPerDay:
       REMOTE_CONFIG_DEFAULT.phase1Founding100.plans.founding_weekly.bonusLiveSecondsPerDay,
     highlight: 'Launch Pass',
-    perks: ['150 messages/day', '30s/day Gemini 4 Live voice', '100% ad-free chat'],
+    perks: ['150 messages/day', '30s/day HD Live voice call', '100% ad-free chat'],
     accent: 'zinc',
   },
   {
@@ -73,7 +73,7 @@ const FOUNDING_PLAN_CARDS: PlanCardDef[] = [
     bonusLiveSecondsPerDay:
       REMOTE_CONFIG_DEFAULT.phase1Founding100.plans.founding_crush.bonusLiveSecondsPerDay,
     highlight: 'Most Popular',
-    perks: ['200 messages/day', '1.5m/day Gemini 4 Live', 'Deep gift memory & mood recall'],
+    perks: ['200 messages/day', '1.5m/day HD Live call', 'Deep gift memory & mood recall'],
     accent: 'rose',
   },
   {
@@ -85,7 +85,7 @@ const FOUNDING_PLAN_CARDS: PlanCardDef[] = [
     bonusLiveSecondsPerDay:
       REMOTE_CONFIG_DEFAULT.phase1Founding100.plans.founding_soulmate.bonusLiveSecondsPerDay,
     highlight: 'VIP Diary',
-    perks: ['400 messages/day', '4m/day Gemini 4 Live', 'Weekly handwritten Love Diary'],
+    perks: ['400 messages/day', '4m/day HD Live call', 'Weekly handwritten Love Diary'],
     accent: 'amber',
   },
 ];
@@ -100,7 +100,7 @@ const SCALE_PLAN_CARDS: PlanCardDef[] = [
     bonusLiveSecondsPerDay:
       REMOTE_CONFIG_DEFAULT.phase2ScaleMode.plans.weekly_spark.bonusLiveSecondsPerDay,
     highlight: 'Impulse Pass',
-    perks: ['120 messages/day', '1m/day Gemini 4 Live', 'Ad-free experience'],
+    perks: ['120 messages/day', '1m/day HD Live call', 'Ad-free experience'],
     accent: 'zinc',
   },
   {
@@ -112,7 +112,7 @@ const SCALE_PLAN_CARDS: PlanCardDef[] = [
     bonusLiveSecondsPerDay:
       REMOTE_CONFIG_DEFAULT.phase2ScaleMode.plans.crush_plus.bonusLiveSecondsPerDay,
     highlight: 'Best Value',
-    perks: ['180 messages/day', '2m/day Gemini 4 Live', 'Free Rose + Permanent memory'],
+    perks: ['180 messages/day', '2m/day HD Live call', 'Free Rose + Permanent memory'],
     accent: 'rose',
   },
   {
@@ -123,7 +123,7 @@ const SCALE_PLAN_CARDS: PlanCardDef[] = [
     dailyMessages: REMOTE_CONFIG_DEFAULT.phase2ScaleMode.plans.soulmate_pro.dailyMessages,
     bonusLiveSecondsPerDay:
       REMOTE_CONFIG_DEFAULT.phase2ScaleMode.plans.soulmate_pro.bonusLiveSecondsPerDay,
-    perks: ['300 messages/day', '4.5m/day Gemini 4 Live', 'Deep emotional 120B replies'],
+    perks: ['300 messages/day', '4.5m/day HD Live call', 'Deep emotional 120B replies'],
     accent: 'indigo',
   },
   {
@@ -135,7 +135,7 @@ const SCALE_PLAN_CARDS: PlanCardDef[] = [
     bonusLiveSecondsPerDay:
       REMOTE_CONFIG_DEFAULT.phase2ScaleMode.plans.forever_vip.bonusLiveSecondsPerDay,
     highlight: 'VIP Love Diary',
-    perks: ['600 messages/day', '10m/day Gemini 4 Live', 'Weekly Love Diary included'],
+    perks: ['600 messages/day', '10m/day HD Live call', 'Weekly Love Diary included'],
     accent: 'amber',
   },
 ];
@@ -261,7 +261,7 @@ export const SubscriptionSheet: React.FC<SubscriptionSheetProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-display font-semibold tracking-tight">
-                    {isFoundingUser ? 'Founding 100 Plans & Live Packs' : 'Plans & Gemini 4 Live Packs'}
+                    {isFoundingUser ? 'Founding 100 Plans & Live Packs' : 'Plans & Live Voice Packs'}
                   </h2>
                 </div>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate flex items-center gap-1.5">
@@ -512,7 +512,7 @@ export const SubscriptionSheet: React.FC<SubscriptionSheetProps> = ({
                   <div className="flex items-center gap-2">
                     <Phone className="w-4 h-4 text-rose-500" />
                     <h3 className="text-sm font-display font-semibold">
-                      Gemini 4 Live Voice Add-On Packs
+                      Live Voice Add-On Packs
                     </h3>
                   </div>
                   {voicePackSeconds > 0 && (

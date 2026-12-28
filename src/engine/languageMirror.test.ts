@@ -104,3 +104,52 @@ test('simple greetings use crisp 1-2 casual bubbles and buildTokenBudgetContext 
     1,
   );
 });
+
+test('pure English messages mirror in English and broken/mixed Banglish replies are rejected', () => {
+  const sleepEnglish = detectLanguageMirrorProfile('I am going to sleep bye', 'bengali');
+  assert.equal(sleepEnglish.scriptStyle, 'english');
+  assert.equal(sleepEnglish.pronoun, 'you');
+
+  const brokenTrip = detectReplyQualityIssues(
+    ['Trip theke ashe? Kemon theke?'],
+    { scriptStyle: 'banglish', userText: 'Hii' },
+  );
+  assert.ok(brokenTrip.includes('broken_banglish_or_language_mix'));
+
+  const brokenMixed = detectReplyQualityIssues(
+    ['Sone dekhbo na, abar bolle dekhte hobe. Sleep tight, tumi toh janteo'],
+    { scriptStyle: 'banglish', userText: 'I am going to sleep bye' },
+  );
+  assert.ok(brokenMixed.includes('broken_banglish_or_language_mix'));
+
+  const hindiInsideBanglish = detectReplyQualityIssues(
+    ['Safe ghar pahunchle bol, tumi kemon acho, abhi nahi'],
+    { scriptStyle: 'banglish', userText: 'Trip theke firlam' },
+  );
+  assert.ok(hindiInsideBanglish.includes('broken_banglish_or_language_mix'));
+
+  const goodBanglish = detectReplyQualityIssues(
+    ['Trip kemon holo?', 'Bhalo enjoy korecho toh?'],
+    { scriptStyle: 'banglish', userText: 'Trip theke firlam' },
+  );
+  assert.deepEqual(goodBanglish, []);
+
+  // Bengali system prefix must NOT contain Hinglish examples that cause mixing
+  const bnCtx = buildTokenBudgetContext({
+    personaName: 'Ishita',
+    userName: 'Shib',
+    language: 'bengali',
+    bondLevel: 'Crush',
+    aiMood: 'happy',
+    spicyModeEnabled: false,
+    memories: [],
+    history: [],
+    latestUserText: 'Hii',
+    longMemoryMode: true,
+    localHour: 21,
+  });
+  assert.ok(!bnCtx.fixedSystemPrefix.includes('Pagal hai kya'));
+  assert.ok(!bnCtx.fixedSystemPrefix.includes('Kahan gayab the'));
+  assert.ok(bnCtx.fixedSystemPrefix.includes('ZERO Hindi words'));
+});
+

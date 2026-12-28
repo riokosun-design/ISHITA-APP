@@ -1179,12 +1179,22 @@ const BANNED_CRINGE_SHAYARI_RE =
 const MISGENDER_OR_BROKEN_GRAMMAR_RE =
   /\b(tum|tu)\s+jaisi\s+(ho|hai)\b/i;
 
+const BROKEN_BANGLISH_RE =
+  /\b(kemon\s+theke|sone\s+dekhbo|tumi\s+toh\s+janteo|trip\s+theke\s+ashe|easy\s+escape\s+kore\s+dekhle)\b/i;
+
+const HINDI_ONLY_IN_BANGLISH_RE =
+  /\b(nahi|nehi|abhi|theek|thik|bola\s+tha|pahunch\w*|kar\s+raha|kar\s+rahi|raha\s+hai|rahi\s+hoon|kya|kyun|tujhe|tujhse|mera|meri)\b/i;
+
+const BANGLISH_MARKER_RE =
+  /\b(tumi|tomar|ami|amar|korcho|korecho|korbo|dekhbo|theke|kemon|bhalo|ghumote|hobe|ekhon|jano|firecho)\b/i;
+
 export function detectReplyQualityIssues(
   replies: string[],
   options?: {
     localHour?: number;
     pronoun?: string;
     userText?: string;
+    scriptStyle?: string;
   },
 ): string[] {
   const issues: string[] = [];
@@ -1196,6 +1206,16 @@ export function detectReplyQualityIssues(
   }
   if (MISGENDER_OR_BROKEN_GRAMMAR_RE.test(joined)) {
     issues.push('misgender_or_broken_grammar');
+  }
+  if (BROKEN_BANGLISH_RE.test(joined)) {
+    issues.push('broken_banglish_or_language_mix');
+  }
+  if (
+    (options?.scriptStyle === 'banglish' || BANGLISH_MARKER_RE.test(joined)) &&
+    HINDI_ONLY_IN_BANGLISH_RE.test(joined) &&
+    BANGLISH_MARKER_RE.test(joined)
+  ) {
+    issues.push('broken_banglish_or_language_mix');
   }
 
   const userLower = (options?.userText || '').toLowerCase();
@@ -1240,6 +1260,7 @@ export function postValidateChatReplies(
     localHour?: number;
     userText?: string;
     pronoun?: string;
+    scriptStyle?: string;
   },
 ): string[] {
   const maxChars = options.maxChars ?? 150;
@@ -1260,8 +1281,10 @@ export function postValidateChatReplies(
       const issues = detectReplyQualityIssues([item], {
         localHour: options.localHour,
         userText: options.userText,
+        scriptStyle: options.scriptStyle,
       });
       return !issues.includes('cringe_shayari_or_broken_grammar') &&
+        !issues.includes('broken_banglish_or_language_mix') &&
         !issues.includes('wrong_morning_time_of_day') &&
         !issues.includes('wrong_night_time_of_day');
     });

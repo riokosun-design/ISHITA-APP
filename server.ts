@@ -65,6 +65,15 @@ import {
   verifyPayZapiWebhookSignature,
   type PayZapiProductType,
 } from './src/server/payzapiService.ts';
+import {
+  applySecurityHeaders,
+  buildAllowedOrigins,
+  createSlidingWindowRateLimiter,
+  isAllowedOrigin,
+  isValidPushEndpointUrl,
+  resolveSafeWebhookBaseUrl,
+  verifyFirebaseSuperAdminToken,
+} from './src/server/securityMiddleware.ts';
 import type { LanguagePref, StructuredChatResponse } from './src/types.ts';
 
 const payzapiManager = new PayZapiOrderManager();
@@ -184,7 +193,7 @@ function languageInstruction(lang: LanguagePref): string {
     case 'hindi':
       return 'Write naturally in everyday conversational Hindi (Devanagari script) like texting a close person.';
     case 'bengali':
-      return 'Write naturally in warm Kolkata Bengali ("তুমি"). Match Bangla script if user writes Bangla, or smooth Banglish if they write Latin script.';
+      return 'Write naturally in warm, grammatically correct Kolkata Bengali ("তুমি"). Reply in crisp English if the user writes English sentences, Bangla script if they write Bangla script, or pure Banglish (ZERO Hindi words) if they write Banglish.';
     case 'english':
       return 'Write naturally in warm, casual modern Indian English.';
     case 'hinglish':
@@ -318,7 +327,7 @@ async function callOpenAICompatibleCandidate(params: {
           { role: 'system', content: params.systemPrompt },
           { role: 'user', content: params.userPrompt },
         ],
-        temperature: 0.58,
+        temperature: 0.42,
         ...(effectiveMaxTokens ? { max_tokens: effectiveMaxTokens } : {}),
         ...(isGroq && isGptOss && useReasoningEffort ? { reasoning_effort: 'low' } : {}),
       };
@@ -409,9 +418,9 @@ async function callGeminiCandidate(params: {
           contents: params.userPrompt,
           config: {
             systemInstruction: params.systemPrompt,
-            ...(isGemma ? { temperature: 0.58 } : {}),
+            ...(isGemma ? { temperature: 0.42 } : {}),
             ...(isGemma && useMinimalThinking
-              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
               : {}),
             ...(effectiveMaxOutputTokens ? { maxOutputTokens: effectiveMaxOutputTokens } : {}),
             ...jsonConfig,
@@ -624,27 +633,41 @@ async function generateWithFailover(params: {
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
 
-  const allowedOrigins = new Set<string>([
-    'https://localhost',
-    'http://localhost',
-    'capacitor://localhost',
-    'ionic://localhost',
-    'https://ishita-app.onrender.com',
-  ]);
-  const configuredAppUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  if (configuredAppUrl) {
-    allowedOrigins.add(configuredAppUrl);
-  }
+  const allowedOrigins = buildAllowedOrigins(process.env);
+  const originConfig = { allowedOrigins, isProd: IS_PROD };
 
+  // Cryptographically verifies Super Admin access (never trusts client-supplied isSuperAdmin flags)
+  const resolveVerifiedSuperAdmin = async (
+    authHeaderOrToken: string | undefined,
+  ): Promise<{ isSuperAdmin: boolean; verifiedUid?: string }> => {
+    if (!authHeaderOrToken) return { isSuperAdmin: false };
+    const result = await verifyFirebaseSuperAdminToken({
+      tokenOrAuthHeader: authHeaderOrToken,
+    });
+    return { isSuperAdmin: result.isSuperAdmin, verifiedUid: result.uid };
+  };
+
+  // Baseline HTTP security headers (iframe-compatible for preview environments)
+  app.use((req, res, next) => {
+    applySecurityHeaders(req, res, IS_PROD);
+    next();
+  });
+
+  // Strict CORS (preserves Capacitor Android APK `https://localhost` origin in production)
   app.use((req, res, next) => {
     const origin = req.headers.origin;
-    if (origin && (allowedOrigins.has(origin) || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'))) {
+    if (origin && isAllowedOrigin(origin, originConfig)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-PayZapi-Signature');
       res.setHeader('Access-Control-Allow-Credentials', 'true');
+    } else if (origin && req.method === 'OPTIONS' && req.path.startsWith('/api/')) {
+      res.status(403).end();
+      return;
     }
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -653,14 +676,53 @@ async function startServer() {
     next();
   });
 
-  app.use(
-    express.json({
-      limit: '8mb',
-      verify: (req, _res, buf) => {
-        (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
-      },
-    }),
-  );
+  // Route-scoped bounded-memory rate limiters
+  const apiGlobalLimiter = createSlidingWindowRateLimiter({ max: 120, windowMs: 60_000 });
+  const paymentsLimiter = createSlidingWindowRateLimiter({ max: 15, windowMs: 60_000 });
+  const webhookLimiter = createSlidingWindowRateLimiter({ max: 60, windowMs: 60_000 });
+  const aiRouteLimiter = createSlidingWindowRateLimiter({ max: 45, windowMs: 60_000 });
+  const pushWriteLimiter = createSlidingWindowRateLimiter({ max: 12, windowMs: 60_000 });
+  const liveWsLimiter = createSlidingWindowRateLimiter({ max: 10, windowMs: 60_000 });
+
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health' || req.path === '/payments/payzapi/webhook') {
+      next();
+      return;
+    }
+    apiGlobalLimiter.middleware('api_global')(req, res, next);
+  });
+  app.use('/api/payments/payzapi/create-order', paymentsLimiter.middleware('pay_create'));
+  app.use('/api/payments/payzapi/webhook', webhookLimiter.middleware('pay_webhook'));
+  app.use('/api/billing/verify-play', paymentsLimiter.middleware('play_verify'));
+  app.use('/api/offline/license', paymentsLimiter.middleware('offline_license'));
+  app.use('/api/monetization/referral', paymentsLimiter.middleware('referral'));
+  app.use('/api/ads/session', paymentsLimiter.middleware('ad_session'));
+  app.use('/api/push/subscribe', pushWriteLimiter.middleware('push_sub'));
+  app.use('/api/push/test', pushWriteLimiter.middleware('push_test'));
+  app.use('/api/chat', aiRouteLimiter.middleware('ai_chat'));
+  app.use('/api/vip-diary', aiRouteLimiter.middleware('ai_diary'));
+  app.use('/api/proactive-burst', aiRouteLimiter.middleware('ai_proactive'));
+  app.use('/api/gift-reaction', aiRouteLimiter.middleware('ai_gift'));
+  app.use('/api/unsend-reaction', aiRouteLimiter.middleware('ai_unsend'));
+  app.use('/api/voice-turn', aiRouteLimiter.middleware('ai_voice'));
+  app.use('/api/tts', aiRouteLimiter.middleware('ai_tts'));
+  app.use('/api/transcribe', aiRouteLimiter.middleware('ai_transcribe'));
+
+  // Tight 1MB global JSON body limit; 8MB reserved strictly for /api/transcribe voice uploads
+  const defaultJsonParser = express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+    },
+  });
+  const transcribeJsonParser = express.json({ limit: '8mb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/transcribe') {
+      transcribeJsonParser(req, res, next);
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
 
   app.get('/api/health', (_req, res) => {
     const flags = getEnvFlags();
@@ -687,9 +749,12 @@ async function startServer() {
   // 0a-pay. PayZapi.in UPI Payment Gateway Endpoints (Server-Only Secrets, UPI QR + Live Check + HMAC Webhook)
   app.get('/api/payments/payzapi/config', (req, res) => {
     const cfg = getPayZapiEnvConfig();
-    const appBase = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-    const hostFallback = req.get('host') ? `${req.protocol}://${req.get('host')}` : '';
-    const baseUrl = appBase || hostFallback;
+    const baseUrl = resolveSafeWebhookBaseUrl({
+      configuredAppUrl: process.env.APP_URL,
+      isProd: IS_PROD,
+      reqProtocol: req.protocol,
+      reqHost: req.get('host'),
+    });
     res.json({
       ok: true,
       configured: cfg.configured,
@@ -820,9 +885,9 @@ async function startServer() {
   });
 
   // 0b. Authoritative Server-Side Monetization & Quota Snapshot (supports Split-Session 35+25 localHour)
-  app.get('/api/monetization/state', (req, res) => {
+  app.get('/api/monetization/state', async (req, res) => {
     const userId = sanitizeString(req.query?.userId, 128) || 'anon';
-    const isSuperAdmin = req.query?.isSuperAdmin === '1' || req.query?.isSuperAdmin === 'true';
+    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
     const regionCode = req.query?.region ? sanitizeRegion(req.query.region) : undefined;
     const displayName = sanitizeString(req.query?.displayName, 60) || undefined;
     const languagePref = ALLOWED_LANGUAGES.has(req.query?.language as LanguagePref)
@@ -846,9 +911,9 @@ async function startServer() {
   });
 
   // 0b-night. Scale Mode Split-Session Night Bonus Check-In (+25 messages unlocked at/after 8:00 PM local)
-  app.post('/api/monetization/night-checkin', (req, res) => {
+  app.post('/api/monetization/night-checkin', async (req, res) => {
     const userId = sanitizeString(req.body?.userId, 128) || 'anon';
-    const isSuperAdmin = Boolean(req.body?.isSuperAdmin);
+    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
     const parsedHour = req.body?.localHour !== undefined ? Number(req.body.localHour) : new Date().getHours();
     const localHour =
       Number.isFinite(parsedHour) && parsedHour >= 0 && parsedHour <= 23
@@ -877,12 +942,12 @@ async function startServer() {
     });
   });
 
-  // 0b-offline-issue. Issue ECDSA (ES256) Signed Offline License JWT (7-Day Offline Grace Window)
-  app.post('/api/offline/license/issue', (req, res) => {
+  // 0b-offline-issue. Issue ECDSA (ES256) Signed Offline License JWT (Requires active offline plan or verified Super Admin)
+  app.post('/api/offline/license/issue', async (req, res) => {
     const userId = sanitizeString(req.body?.userId, 128);
     const deviceAndroidId = sanitizeString(req.body?.deviceAndroidId, 128) || 'android_device_primary';
     const modelId = sanitizeString(req.body?.modelId, 80) || null;
-    const isSuperAdmin = Boolean(req.body?.isSuperAdmin);
+    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
 
     if (!userId) {
       res.status(400).json({ ok: false, error: 'userId is required.' });
@@ -891,6 +956,13 @@ async function startServer() {
 
     const snap = finopsStore.getMonetizationSnapshot({ userId, isSuperAdmin });
     const hasOfflinePlan = isOfflineAiPlan(snap.user.planSku);
+    if (!hasOfflinePlan && !isSuperAdmin) {
+      res.status(403).json({
+        ok: false,
+        error: 'An active offline license or verified admin session is required.',
+      });
+      return;
+    }
     const effectiveSku: 'offline_saver_2m' | 'offline_monthly' | 'offline_voice_pro' = hasOfflinePlan
       ? (snap.user.planSku as 'offline_saver_2m' | 'offline_monthly' | 'offline_voice_pro')
       : 'offline_monthly';
@@ -1090,7 +1162,7 @@ async function startServer() {
   app.post('/api/vip-diary', async (req, res) => {
     try {
       const userId = sanitizeString(req.body?.userId, 128) || 'anon';
-      const isSuperAdmin = Boolean(req.body?.isSuperAdmin);
+      const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
       const snap = finopsStore.getMonetizationSnapshot({ userId, isSuperAdmin });
       if (!isSuperAdmin && !snap.policy.canUseNemotronDiary) {
         res.status(403).json({
@@ -1190,7 +1262,7 @@ async function startServer() {
       }
 
       const userId = sanitizeString(req.body?.userId, 128) || 'anon';
-      const isSuperAdmin = Boolean(req.body?.isSuperAdmin);
+      const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
       const language: LanguagePref = ALLOWED_LANGUAGES.has(req.body?.language)
         ? req.body.language
         : 'hinglish';
@@ -1324,7 +1396,7 @@ async function startServer() {
         bubblePlan.situationalCue ? `SITUATIONAL CONTEXT: ${bubblePlan.situationalCue}` : '',
         `REPLY STRUCTURE PLAN: ${bubblePlan.promptRule}`,
         `LANGUAGE & REGISTER MIRRORING: ${mirrorProfile.promptDirective}`,
-        `Reply directly like a real 23yo Indian girlfriend on WhatsApp (witty, affectionate, clean spelling & grammar, zero random drinks/chai/coffee, ZERO cheesy shayari like "subah ki roshni" or "raat ka sapna"). Save any shared personal detail in memory_fact. Return JSON ONLY: {"reaction_to_user":emoji|null,"replies":[${bubbleCountInstruction}, each <=125 chars, strictly matching mirrored script & pronoun],"trigger_call":bool,"mood_delta":-2..3,"memory_fact":string|null}.`,
+        `Reply directly like a real 23yo Indian girlfriend on WhatsApp. MANDATORY SPELLING & GRAMMAR CHECK: write complete, natural sentences with zero typos, zero gibberish verbs, and ZERO mixing of Hindi words inside Banglish. Save any shared personal detail in memory_fact. Return JSON ONLY: {"reaction_to_user":emoji|null,"replies":[${bubbleCountInstruction}, each <=125 chars, strictly matching mirrored script & pronoun],"trigger_call":bool,"mood_delta":-2..3,"memory_fact":string|null}.`,
       ]
         .filter(Boolean)
         .join('\n');
@@ -1355,6 +1427,7 @@ async function startServer() {
             localHour: effectiveLocalHour,
             pronoun: mirrorProfile.pronoun,
             userText: combinedUserText,
+            scriptStyle: mirrorProfile.scriptStyle,
           }).length === 0,
         responseSchema: {
           type: Type.OBJECT,
@@ -1411,18 +1484,28 @@ async function startServer() {
             : 'Hmm bolo na, tumhari hi baat sun rahi hoon 😉',
       };
 
+      const chosenFallbackReply =
+        mirrorProfile.scriptStyle === 'english'
+          ? fallbackReplyByLang.english
+          : mirrorProfile.scriptStyle === 'banglish'
+            ? isGreetingTurn
+              ? 'Hiii! Ki korcho ekhon? 👀'
+              : 'Hmm bolo na, ami shunchi 😊'
+            : fallbackReplyByLang[language] || fallbackReplyByLang.hinglish;
+
       const rawReplies =
         Array.isArray(parsed?.replies) && parsed.replies.length > 0
           ? parsed.replies.map((r) => String(r))
-          : [fallbackReplyByLang[language] || fallbackReplyByLang.hinglish];
+          : [chosenFallbackReply];
 
       const safeReplies = postValidateChatReplies(rawReplies, {
         maxBubbles: bubblePlan.maxBubbles,
         maxChars: 150,
-        fallbackReply: fallbackReplyByLang[language] || fallbackReplyByLang.hinglish,
+        fallbackReply: chosenFallbackReply,
         localHour: effectiveLocalHour,
         userText: combinedUserText,
         pronoun: mirrorProfile.pronoun,
+        scriptStyle: mirrorProfile.scriptStyle,
       });
       const rawReactionCandidate =
         typeof parsed?.reaction_to_user === 'string' ? parsed.reaction_to_user.trim() : '';
@@ -2078,8 +2161,8 @@ async function startServer() {
     const p256dh = typeof sub?.keys?.p256dh === 'string' ? sub.keys.p256dh.trim() : '';
     const authKey = typeof sub?.keys?.auth === 'string' ? sub.keys.auth.trim() : '';
 
-    if (!endpoint || !p256dh || !authKey) {
-      res.status(400).json({ error: 'Invalid PushSubscription payload' });
+    if (!endpoint || !p256dh || !authKey || !isValidPushEndpointUrl(endpoint)) {
+      res.status(400).json({ error: 'Invalid or unsupported PushSubscription endpoint.' });
       return;
     }
 
@@ -2189,10 +2272,32 @@ async function startServer() {
 
   const httpServer = http.createServer(app);
 
-  // 7. Real-Time Gemini 4 Live Bidirectional Voice Bridge (Sole Real-Time Voice Engine + Hard 31s Server Cutoff)
-  const liveWss = new WebSocketServer({ server: httpServer, path: '/api/live-voice' });
+  // 7. Real-Time Gemini 4 Live Bidirectional Voice Bridge (Origin-validated + Connection Rate Limited + Hard 31s Cutoff)
+  const liveWss = new WebSocketServer({
+    server: httpServer,
+    path: '/api/live-voice',
+    maxPayload: 512 * 1024,
+    verifyClient: (info, done) => {
+      const origin = info.req.headers.origin;
+      if (origin && !isAllowedOrigin(origin, originConfig)) {
+        done(false, 403, 'Origin not allowed');
+        return;
+      }
+      const rawIp = String(
+        (info.req.headers['x-forwarded-for'] || '').toString().split(',')[0].trim() ||
+          info.req.socket?.remoteAddress ||
+          'unknown',
+      );
+      const rateCheck = liveWsLimiter.check(`live_ws:${rawIp}`);
+      if (!rateCheck.allowed) {
+        done(false, 429, 'Too many voice connections');
+        return;
+      }
+      done(true);
+    },
+  });
 
-  liveWss.on('connection', (ws: WebSocket) => {
+  liveWss.on('connection', (ws: WebSocket, req) => {
     let liveSession: Awaited<ReturnType<GoogleGenAI['live']['connect']>> | null = null;
     let isClosed = false;
     let isConnecting = false;
@@ -2260,7 +2365,11 @@ async function startServer() {
       if (msgType === 'init') {
         if (liveSession || isConnecting) return;
 
-        const isSuperAdmin = Boolean(msg.isSuperAdmin);
+        const rawToken =
+          typeof msg.idToken === 'string' && msg.idToken.trim()
+            ? msg.idToken.trim()
+            : req?.headers?.authorization;
+        const { isSuperAdmin } = await resolveVerifiedSuperAdmin(rawToken);
         const personaName = sanitizeString(msg.personaName, 40) || 'Ishita';
         const userName = sanitizeString(msg.userName, 60) || 'Friend';
         const userId = sanitizeString(msg.userId, 128) || userName || 'anon';

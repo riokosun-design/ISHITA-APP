@@ -1,6 +1,14 @@
 import { Wllama, type WllamaChatMessage } from '@wllama/wllama';
 import type { Model } from '@wllama/wllama/esm/model-manager.js';
 import type { GgufModelSpec } from '../engine/offlineLocalAi';
+import {
+  checkOpfsSpaceForModel,
+  computeDownloadTelemetry,
+  getOpfsStorageEstimate,
+  isOpfsSupported,
+  listOpfsModelFiles,
+  requestPersistentOpfsStorage,
+} from './opfsStorage';
 
 const WASM_CDN_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm';
 const STORAGE_ACTIVE_MODEL_KEY = 'ishita_offline_active_model_v1';
@@ -12,10 +20,19 @@ export interface OfflineDownloadProgress {
   loaded: number;
   total: number;
   percent: number;
+  speedBytesPerSec: number;
+  etaSeconds: number | null;
+  phase: 'downloading' | 'installing' | 'ready';
 }
 
 export interface OfflineEngineSnapshot {
   supported: boolean;
+  opfsSupported: boolean;
+  opfsPersisted: boolean;
+  opfsUsageBytes: number;
+  opfsQuotaBytes: number;
+  opfsFreeBytes: number | null;
+  modelSizesBytes: Record<string, number>;
   cachedUrls: string[];
   activeModelId: string | null;
   loadedModelId: string | null;
@@ -67,6 +84,12 @@ function isWasmSupported(): boolean {
 
 let state: OfflineEngineSnapshot = {
   supported: isWasmSupported(),
+  opfsSupported: isOpfsSupported(),
+  opfsPersisted: false,
+  opfsUsageBytes: 0,
+  opfsQuotaBytes: 0,
+  opfsFreeBytes: null,
+  modelSizesBytes: {},
   cachedUrls: readCachedUrlsFallback(),
   activeModelId: readStorageString(STORAGE_ACTIVE_MODEL_KEY),
   loadedModelId: null,
@@ -79,6 +102,7 @@ let state: OfflineEngineSnapshot = {
 function emit(): void {
   const snapshot: OfflineEngineSnapshot = {
     ...state,
+    modelSizesBytes: { ...state.modelSizesBytes },
     cachedUrls: [...state.cachedUrls],
     downloading: state.downloading ? { ...state.downloading } : null,
   };
@@ -110,6 +134,7 @@ function getWllama(): Wllama {
 export function getOfflineEngineSnapshot(): OfflineEngineSnapshot {
   return {
     ...state,
+    modelSizesBytes: { ...state.modelSizesBytes },
     cachedUrls: [...state.cachedUrls],
     downloading: state.downloading ? { ...state.downloading } : null,
   };
@@ -127,10 +152,42 @@ export async function refreshCachedOfflineModels(): Promise<string[]> {
   if (!isWasmSupported()) return [];
   try {
     const engine = getWllama();
-    const models = await engine.modelManager.getModels();
-    cachedModelsMap = new Map(models.map((m) => [m.url, m]));
-    const urls = models.map((m) => m.url);
-    state = { ...state, cachedUrls: urls };
+    const [estimate, allModels, diskFiles] = await Promise.all([
+      getOpfsStorageEstimate(),
+      engine.modelManager.getModels({ includeInvalid: true }),
+      listOpfsModelFiles(),
+    ]);
+
+    const validModels: Model[] = [];
+    for (const m of allModels) {
+      if (m.validate() === 'valid') {
+        validModels.push(m);
+      } else {
+        // Clean up interrupted partial files left in OPFS so storage stays tidy
+        await m.remove().catch(() => {});
+      }
+    }
+
+    cachedModelsMap = new Map(validModels.map((m) => [m.url, m]));
+    const urls = validModels.map((m) => m.url);
+    const modelSizesBytes: Record<string, number> = {};
+    for (const m of validModels) {
+      if (m.size > 0) modelSizesBytes[m.url] = m.size;
+    }
+
+    const opfsModelsTotal = diskFiles.reduce((sum, f) => sum + f.sizeBytes, 0);
+    const effectiveUsage = Math.max(estimate.usageBytes, opfsModelsTotal);
+
+    state = {
+      ...state,
+      opfsSupported: estimate.supported,
+      opfsPersisted: estimate.persisted,
+      opfsUsageBytes: effectiveUsage,
+      opfsQuotaBytes: estimate.quotaBytes,
+      opfsFreeBytes: estimate.freeBytes,
+      modelSizesBytes,
+      cachedUrls: urls,
+    };
     writeStorageString(STORAGE_CACHED_META_KEY, JSON.stringify(urls));
     emit();
     return urls;
@@ -174,6 +231,38 @@ export async function downloadOfflineModelInApp(model: GgufModelSpec): Promise<b
     return false;
   }
 
+  // Ask Android/browser for eviction-proof persistent OPFS storage before writing large GGUF weights
+  const [persisted, estimate] = await Promise.all([
+    requestPersistentOpfsStorage(),
+    getOpfsStorageEstimate(),
+  ]);
+  const spaceCheck = checkOpfsSpaceForModel(model.sizeMb, {
+    supported: estimate.supported,
+    freeBytes: estimate.freeBytes,
+  });
+  state = {
+    ...state,
+    opfsSupported: estimate.supported,
+    opfsPersisted: persisted || estimate.persisted,
+    opfsUsageBytes: estimate.usageBytes,
+    opfsQuotaBytes: estimate.quotaBytes,
+    opfsFreeBytes: estimate.freeBytes,
+  };
+  if (!spaceCheck.ok) {
+    state = { ...state, lastError: spaceCheck.message };
+    emit();
+    return false;
+  }
+
+  // If valid GGUF weights already live in OPFS, skip re-downloading completely
+  await refreshCachedOfflineModels();
+  if (cachedModelsMap.has(model.downloadUrl)) {
+    writeStorageString(STORAGE_ACTIVE_MODEL_KEY, model.id);
+    state = { ...state, activeModelId: model.id, downloading: null, lastError: null };
+    emit();
+    return true;
+  }
+
   // Cancel any previous running download cleanly
   if (activeAbortController) {
     activeAbortController.abort();
@@ -181,14 +270,18 @@ export async function downloadOfflineModelInApp(model: GgufModelSpec): Promise<b
   const controller = new AbortController();
   activeAbortController = controller;
 
+  const estimatedTotal = Math.max(1, model.sizeMb * 1024 * 1024);
   state = {
     ...state,
     lastError: null,
     downloading: {
       modelId: model.id,
       loaded: 0,
-      total: Math.max(1, model.sizeMb * 1024 * 1024),
+      total: estimatedTotal,
       percent: 0,
+      speedBytesPerSec: 0,
+      etaSeconds: null,
+      phase: 'downloading',
     },
   };
   emit();
@@ -196,40 +289,93 @@ export async function downloadOfflineModelInApp(model: GgufModelSpec): Promise<b
   // Pre-warm the small WASM runtime in parallel so future offline runs never need internet
   void warmWasmRuntimeCache();
 
+  const startedAt = Date.now();
+  let lastEmitAt = 0;
+  let lastEmitPct = -1;
+
+  const handleProgress = ({ loaded, total }: { loaded: number; total: number }) => {
+    const safeTotal = total > 0 ? total : estimatedTotal;
+    const now = Date.now();
+    const stats = computeDownloadTelemetry({
+      loaded,
+      total: safeTotal,
+      elapsedMs: now - startedAt,
+    });
+    // Throttle emissions cleanly (~10 Hz or on % change) for smooth 60 FPS Android animations
+    if (stats.percent < 100 && stats.percent === lastEmitPct && now - lastEmitAt < 120) {
+      return;
+    }
+    lastEmitAt = now;
+    lastEmitPct = stats.percent;
+
+    state = {
+      ...state,
+      downloading: {
+        modelId: model.id,
+        loaded,
+        total: safeTotal,
+        percent: stats.percent,
+        speedBytesPerSec: stats.speedBytesPerSec,
+        etaSeconds: stats.etaSeconds,
+        phase: stats.phase,
+      },
+    };
+    emit();
+  };
+
   try {
     const engine = getWllama();
-    const cached = await engine.modelManager.downloadModel(model.downloadUrl, {
-      signal: controller.signal,
-      connections: 2,
-      retries: 4,
-      progressCallback: ({ loaded, total }) => {
-        const safeTotal = total > 0 ? total : model.sizeMb * 1024 * 1024;
-        const pct = Math.min(100, Math.round((loaded / safeTotal) * 100));
-        state = {
-          ...state,
-          downloading: {
-            modelId: model.id,
-            loaded,
-            total: safeTotal,
-            percent: pct,
-          },
-        };
-        emit();
-      },
-    });
+    let cached: Model;
+    try {
+      cached = await engine.modelManager.downloadModel(model.downloadUrl, {
+        signal: controller.signal,
+        connections: 2,
+        retries: 3,
+        progressCallback: handleProgress,
+      });
+    } catch (firstErr) {
+      const fName = firstErr instanceof Error ? firstErr.name : '';
+      const fMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+      if (controller.signal.aborted || /abort/i.test(fName) || /abort/i.test(fMsg)) {
+        throw firstErr;
+      }
+      // Fallback to a single clean HTTP stream into OPFS for mobile proxies / older Android WebViews
+      cached = await engine.modelManager.downloadModel(model.downloadUrl, {
+        signal: controller.signal,
+        connections: 1,
+        retries: 4,
+        progressCallback: handleProgress,
+      });
+    }
 
     if (controller.signal.aborted) return false;
 
     cachedModelsMap.set(cached.url, cached);
     const urls = Array.from(cachedModelsMap.keys());
+    const savedSize = cached.size > 0 ? cached.size : estimatedTotal;
     writeStorageString(STORAGE_CACHED_META_KEY, JSON.stringify(urls));
     writeStorageString(STORAGE_ACTIVE_MODEL_KEY, model.id);
 
+    const afterEst = await getOpfsStorageEstimate();
+    // Show "Fitting AI inside Ishita..." at 100% until loadOfflineModelIntoMemory completes
     state = {
       ...state,
+      opfsPersisted: afterEst.persisted || state.opfsPersisted,
+      opfsUsageBytes: afterEst.usageBytes || state.opfsUsageBytes,
+      opfsQuotaBytes: afterEst.quotaBytes || state.opfsQuotaBytes,
+      opfsFreeBytes: afterEst.freeBytes ?? state.opfsFreeBytes,
+      modelSizesBytes: { ...state.modelSizesBytes, [cached.url]: savedSize },
       cachedUrls: urls,
       activeModelId: model.id,
-      downloading: null,
+      downloading: {
+        modelId: model.id,
+        loaded: savedSize,
+        total: savedSize,
+        percent: 100,
+        speedBytesPerSec: 0,
+        etaSeconds: 0,
+        phase: 'installing',
+      },
       lastError: null,
     };
     emit();
@@ -246,8 +392,10 @@ export async function downloadOfflineModelInApp(model: GgufModelSpec): Promise<b
       ...state,
       downloading: null,
       lastError: message.includes('Failed to fetch')
-        ? 'Network interrupted. Please check Wi-Fi and try again.'
-        : 'Could not save this model on your phone. Check free storage and retry.',
+        ? 'Network interrupted. Please check Wi-Fi and tap Download again.'
+        : /quota|space|storage/i.test(message)
+          ? 'Not enough free phone storage for this model. Try a smaller size (2 GB).'
+          : 'Could not save this model inside the app. Check free storage & internet and retry.',
     };
     emit();
     return false;
@@ -315,6 +463,7 @@ export async function loadOfflineModelIntoMemory(model: GgufModelSpec): Promise<
       loadedModelId: model.id,
       offlineModeEnabled: true,
       loadingModelId: null,
+      downloading: null,
       lastError: null,
     };
     emit();
@@ -324,6 +473,7 @@ export async function loadOfflineModelIntoMemory(model: GgufModelSpec): Promise<
     state = {
       ...state,
       loadingModelId: null,
+      downloading: null,
       lastError: /oom|memory|allocation/i.test(message)
         ? 'Not enough free RAM for this model. Try a smaller size (2 GB).'
         : 'Could not start offline AI right now. Make sure it finished downloading once online.',
@@ -357,30 +507,18 @@ export async function deleteOfflineModelFromApp(model: GgufModelSpec): Promise<v
   }
   try {
     const engine = getWllama();
-    const models = await engine.modelManager.getModels();
+    const models = await engine.modelManager.getModels({ includeInvalid: true });
     const target = models.find((m) => m.url === model.downloadUrl);
     if (target) {
       await target.remove();
     }
-    const remaining = await engine.modelManager.getModels();
-    cachedModelsMap = new Map(remaining.map((m) => [m.url, m]));
-    const urls = remaining.map((m) => m.url);
-    writeStorageString(STORAGE_CACHED_META_KEY, JSON.stringify(urls));
-
     const clearActive = state.activeModelId === model.id;
     if (clearActive) {
       writeStorageString(STORAGE_ACTIVE_MODEL_KEY, null);
       writeStorageString(STORAGE_OFFLINE_ENABLED_KEY, '0');
+      state = { ...state, activeModelId: null, offlineModeEnabled: false, lastError: null };
     }
-
-    state = {
-      ...state,
-      cachedUrls: urls,
-      activeModelId: clearActive ? null : state.activeModelId,
-      offlineModeEnabled: clearActive ? false : state.offlineModeEnabled,
-      lastError: null,
-    };
-    emit();
+    await refreshCachedOfflineModels();
   } catch {
     state = { ...state, lastError: 'Could not delete cached model right now.' };
     emit();
@@ -396,12 +534,13 @@ function buildCompactOfflineSystemPrompt(
   userName: string,
   language: string,
 ): string {
+  const norm = language.toLowerCase();
   const langGuide =
-    language === 'bn'
-      ? 'Reply warmly in natural Banglish (Bengali in English letters).'
-      : language === 'hi'
-        ? 'Reply warmly in natural Hinglish (Hindi in English letters).'
-        : 'Reply warmly in casual, sweet English.';
+    norm === 'bengali' || norm === 'bn'
+      ? 'Reply warmly in natural Banglish (Bengali written cleanly in English letters) with proper spelling and no Hindi words.'
+      : norm === 'hindi' || norm === 'hi' || norm === 'hinglish'
+        ? 'Reply warmly in natural Hinglish (Hindi written cleanly in English letters) with proper spelling.'
+        : 'Reply warmly in casual, sweet, grammatically correct English.';
 
   return [
     `You are ${personaName}, a warm, playful, caring AI companion chatting on WhatsApp-style text with ${userName}.`,

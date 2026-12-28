@@ -76,7 +76,7 @@ export const GiftSheet: React.FC<GiftSheetProps> = ({
               <div>
                 <h2 className="text-lg font-display font-semibold">Send {personaName} a Gift</h2>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">
-                  Wallet: {coinBalance} coins · Saved permanently in {personaName}&apos;s Gift Memory
+                  Instant PayZapi UPI Checkout · Saved permanently in {personaName}&apos;s Gift Memory
                 </p>
               </div>
               <button
@@ -155,7 +155,6 @@ export const GiftSheet: React.FC<GiftSheetProps> = ({
               {GIFT_CATALOG.map((gift, idx) => {
                 const localized = resolveRegionalPrice(gift.id, gift.priceInr, region);
                 const isFreeRose = gift.id === 'gift_rose' && welcomeRoseAvailable;
-                const canAfford = coinBalance >= gift.coinCost;
                 return (
                   <motion.div
                     key={gift.id}
@@ -209,14 +208,14 @@ export const GiftSheet: React.FC<GiftSheetProps> = ({
                         void onSendGift(gift, provider, { useWelcomeRose: isFreeRose })
                       }
                       className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-opacity cursor-pointer disabled:opacity-50 ${
-                        isFreeRose || canAfford
+                        isFreeRose
                           ? 'bg-rose-600 text-white hover:bg-rose-500'
                           : 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 hover:opacity-90'
                       }`}
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <Gift className="w-3.5 h-3.5" />
-                        {isFreeRose ? 'Send Free' : canAfford ? 'Send' : localized.formatted}
+                        {isFreeRose ? 'Send Free' : `Pay ${localized.formatted}`}
                       </span>
                     </motion.button>
                   </motion.div>

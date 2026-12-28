@@ -229,7 +229,7 @@ export function resolveAuthoritativePayZapiProduct(params: {
     return {
       ok: true,
       sku: pack.sku,
-      itemName: pack.label || `${Math.round(pack.seconds / 60)} Min Gemini 4 Live Pack`,
+      itemName: pack.label || `${Math.round(pack.seconds / 60)} Min Live Voice Pack`,
       amountInr: pack.priceInr,
     };
   }

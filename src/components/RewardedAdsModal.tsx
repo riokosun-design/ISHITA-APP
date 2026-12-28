@@ -136,7 +136,7 @@ export const RewardedAdsModal: React.FC<RewardedAdsModalProps> = ({
                 setLastUnlockToast(
                   completedKind === 'chat'
                     ? `Verified! +${ssv.grantedAmount || 10} chat messages unlocked.`
-                    : `Verified! +${ssv.grantedAmount || 31}s Gemini 4 Live call unlocked.`,
+                    : `Verified! +${ssv.grantedAmount || 31}s live call unlocked.`,
                 );
               } else {
                 setLastUnlockToast(
@@ -225,7 +225,7 @@ export const RewardedAdsModal: React.FC<RewardedAdsModalProps> = ({
           transition={{ duration: 0.18 }}
           role="dialog"
           aria-modal="true"
-          aria-label="Unlock chat and Gemini 4 Live limits with rewarded ads"
+          aria-label="Unlock chat and live call limits with rewarded ads"
           data-testid="rewarded-ads-modal"
           className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => {
@@ -297,7 +297,7 @@ export const RewardedAdsModal: React.FC<RewardedAdsModalProps> = ({
                     Watching ad for{' '}
                     {watchingKind === 'chat'
                       ? `+${chatAdBonusMsgs} chat messages`
-                      : `+${callAdBonusSec}s Gemini 4 Live call`}{' '}
+                      : `+${callAdBonusSec}s live call`}{' '}
                     with {personaName}
                   </p>
                 </div>
@@ -397,7 +397,7 @@ export const RewardedAdsModal: React.FC<RewardedAdsModalProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-sm font-semibold">
                         <Phone className="w-4 h-4 text-rose-500 shrink-0" />
-                        <span>+{callAdBonusSec}s Gemini 4 Live Call</span>
+                        <span>+{callAdBonusSec}s Live Voice Call</span>
                       </div>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                         Watch {callAdsRequired} rewarded ads to unlock +{callAdBonusSec} seconds of real-time voice.

@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LanguagePref } from '../types';
 import { apiUrl } from '../lib/apiBase';
+import {
+  cancelProactiveOfflineAlerts,
+  checkNativeNotificationPermission,
+  ensureAndroidNotificationChannel,
+  isNativeAndroidApp,
+  registerNativeAppStateListener,
+  requestNativeNotificationPermission,
+  scheduleProactiveOfflineAlerts,
+  showNativeAndroidNotification,
+} from '../lib/nativeAndroid';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -73,17 +83,20 @@ export interface UsePushNotificationsParams {
 }
 
 export function usePushNotifications(params: UsePushNotificationsParams) {
-  const supported =
+  const isNativeAndroid = isNativeAndroidApp();
+  const webPushSupported =
     typeof window !== 'undefined' &&
     'Notification' in window &&
     'serviceWorker' in navigator;
+  const supported = isNativeAndroid || webPushSupported;
 
   const [permission, setPermission] = useState<NotificationPermission>(() =>
-    supported ? Notification.permission : 'default',
+    !isNativeAndroid && webPushSupported ? Notification.permission : 'default',
   );
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [busy, setBusy] = useState(false);
   const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
+  const appInForegroundRef = useRef<boolean>(true);
 
   const syncSubscriptionToServer = useCallback(
     async (reg: ServiceWorkerRegistration) => {
@@ -121,9 +134,87 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
     [params.language, params.lastUserMsgAt, params.personaName, params.userId, params.userName],
   );
 
-  // Register Service Worker cleanly on mount and sync existing PushSubscription if already permitted
+  const NOTIF_OPT_OUT_KEY = 'ishita_notif_user_opt_out_v1';
+  const autoPromptAttemptedRef = useRef<boolean>(false);
+
+  const scheduleBackgroundCheckIns = useCallback(() => {
+    if (!isNativeAndroid || params.enabled === false) return;
+    try {
+      if (localStorage.getItem(NOTIF_OPT_OUT_KEY) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+    void scheduleProactiveOfflineAlerts({
+      title: params.personaName || 'Ishita',
+      userName: params.userName || 'Friend',
+      language: params.language || 'hinglish',
+    });
+  }, [isNativeAndroid, params.enabled, params.language, params.personaName, params.userName]);
+
+  // Initialize Android native notification channel + auto-enable by default OR register Service Worker on Web
   useEffect(() => {
-    if (!supported) return;
+    if (isNativeAndroid) {
+      let active = true;
+      const optedOut = (() => {
+        try {
+          return localStorage.getItem(NOTIF_OPT_OUT_KEY) === '1';
+        } catch {
+          return false;
+        }
+      })();
+
+      void ensureAndroidNotificationChannel().then(async () => {
+        if (!active) return;
+        let perm = await checkNativeNotificationPermission();
+        if (!active) return;
+
+        // Default ON: automatically show Android 13+ notification permission prompt once on first launch
+        if (perm === 'prompt' && !optedOut && params.enabled !== false && !autoPromptAttemptedRef.current) {
+          autoPromptAttemptedRef.current = true;
+          // Small delay so onboarding/UI paints smoothly first before Android's native dialog
+          await new Promise((r) => globalThis.setTimeout(r, 900));
+          if (!active) return;
+          perm = await requestNativeNotificationPermission();
+          if (!active) return;
+        }
+
+        const isGranted = perm === 'granted';
+        setPermission(isGranted ? 'granted' : perm === 'denied' ? 'denied' : 'default');
+        setIsSubscribed(isGranted && !optedOut);
+        if (isGranted && !optedOut && params.enabled !== false) {
+          // Clear any old pending alarm while actively inside the app
+          void cancelProactiveOfflineAlerts();
+        }
+      });
+
+      const unsubState = registerNativeAppStateListener((isActive) => {
+        appInForegroundRef.current = isActive;
+        if (isActive) {
+          void cancelProactiveOfflineAlerts();
+        } else {
+          scheduleBackgroundCheckIns();
+        }
+      });
+
+      const onVisibility = () => {
+        if (document.visibilityState === 'hidden') {
+          scheduleBackgroundCheckIns();
+        } else if (document.visibilityState === 'visible') {
+          void cancelProactiveOfflineAlerts();
+        }
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('pagehide', scheduleBackgroundCheckIns);
+
+      return () => {
+        active = false;
+        unsubState();
+        document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('pagehide', scheduleBackgroundCheckIns);
+      };
+    }
+
+    if (!webPushSupported) return;
     let active = true;
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
@@ -138,6 +229,9 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
             if (params.userId) {
               void syncSubscriptionToServer(reg);
             }
+          } else if (params.userId && params.enabled !== false) {
+            // Permission is already granted: auto-subscribe quietly by default
+            void syncSubscriptionToServer(reg);
           }
         }
       })
@@ -145,14 +239,49 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
     return () => {
       active = false;
     };
-  }, [params.userId, supported, syncSubscriptionToServer]);
+  }, [
+    isNativeAndroid,
+    params.enabled,
+    params.userId,
+    scheduleBackgroundCheckIns,
+    webPushSupported,
+    syncSubscriptionToServer,
+  ]);
 
   const enablePushNotifications = useCallback(async (): Promise<{
     granted: boolean;
     subscribed: boolean;
     reason?: string;
   }> => {
-    if (!supported) {
+    try {
+      localStorage.removeItem(NOTIF_OPT_OUT_KEY);
+    } catch {
+      // ignore storage errors
+    }
+
+    if (isNativeAndroid) {
+      setBusy(true);
+      try {
+        const next = await requestNativeNotificationPermission();
+        const granted = next === 'granted';
+        setPermission(granted ? 'granted' : next === 'denied' ? 'denied' : 'default');
+        setIsSubscribed(granted);
+        if (granted) {
+          scheduleBackgroundCheckIns();
+        }
+        return granted
+          ? { granted: true, subscribed: true }
+          : {
+              granted: false,
+              subscribed: false,
+              reason: 'Allow Notifications in Android App Settings for ISHITA.',
+            };
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    if (!webPushSupported) {
       return { granted: false, subscribed: false, reason: 'Notifications are not supported in this browser.' };
     }
     setBusy(true);
@@ -173,10 +302,20 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
     } finally {
       setBusy(false);
     }
-  }, [supported, syncSubscriptionToServer]);
+  }, [isNativeAndroid, scheduleBackgroundCheckIns, webPushSupported, syncSubscriptionToServer]);
 
   const disablePushNotifications = useCallback(async () => {
-    if (!supported) return;
+    try {
+      localStorage.setItem(NOTIF_OPT_OUT_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    if (isNativeAndroid) {
+      await cancelProactiveOfflineAlerts();
+      setIsSubscribed(false);
+      return;
+    }
+    if (!webPushSupported) return;
     setBusy(true);
     try {
       const reg = swRegRef.current || (await navigator.serviceWorker.getRegistration('/'));
@@ -195,11 +334,23 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
     } finally {
       setBusy(false);
     }
-  }, [supported]);
+  }, [isNativeAndroid, webPushSupported]);
 
   const showIncomingNotification = useCallback(
     async (options: { title: string; body: string; tag?: string; forceWhenVisible?: boolean }) => {
-      if (!supported || Notification.permission !== 'granted') return false;
+      if (isNativeAndroid) {
+        if (params.enabled === false && !options.forceWhenVisible) return false;
+        if (!options.forceWhenVisible && appInForegroundRef.current && document.visibilityState === 'visible') {
+          return false;
+        }
+        return showNativeAndroidNotification({
+          title: options.title,
+          body: options.body,
+          url: '/',
+        });
+      }
+
+      if (!webPushSupported || Notification.permission !== 'granted') return false;
       if (params.enabled === false && !options.forceWhenVisible) return false;
       if (!options.forceWhenVisible && document.visibilityState === 'visible') {
         return false;
@@ -227,18 +378,10 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
         return false;
       }
     },
-    [params.enabled, supported],
+    [isNativeAndroid, params.enabled, webPushSupported],
   );
 
   const sendTestNotification = useCallback(async () => {
-    if (!supported) return { ok: false, message: 'Notifications unsupported in this browser.' };
-    if (Notification.permission !== 'granted') {
-      const res = await enablePushNotifications();
-      if (!res.granted) {
-        return { ok: false, message: res.reason || 'Notification permission denied.' };
-      }
-    }
-
     const title = params.personaName || 'Ishita';
     const fallbackBody =
       params.language === 'bengali'
@@ -248,6 +391,35 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
           : params.language === 'english'
             ? `Hey ${params.userName || 'there'}, I miss you... come chat with me ❤️`
             : `Oye ${params.userName || 'yaar'}, tumhari bahut yaad aa rahi hai... baat karoge na? ❤️`;
+
+    if (isNativeAndroid) {
+      const currentPerm = await checkNativeNotificationPermission();
+      if (currentPerm !== 'granted') {
+        const res = await enablePushNotifications();
+        if (!res.granted) {
+          return { ok: false, message: res.reason || 'Notification permission denied.' };
+        }
+      }
+      const shown = await showNativeAndroidNotification({
+        title,
+        body: fallbackBody,
+        url: '/',
+      });
+      return {
+        ok: shown,
+        message: shown
+          ? 'Android status-bar notification sent!'
+          : 'Could not display notification — check Android app notification settings.',
+      };
+    }
+
+    if (!webPushSupported) return { ok: false, message: 'Notifications unsupported in this browser.' };
+    if (Notification.permission !== 'granted') {
+      const res = await enablePushNotifications();
+      if (!res.granted) {
+        return { ok: false, message: res.reason || 'Notification permission denied.' };
+      }
+    }
 
     // Ask server push endpoint first (works even when offline/backgrounded via VAPID)
     if (params.userId) {
@@ -288,12 +460,13 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
     };
   }, [
     enablePushNotifications,
+    isNativeAndroid,
     params.language,
     params.personaName,
     params.userId,
     params.userName,
     showIncomingNotification,
-    supported,
+    webPushSupported,
   ]);
 
   return {

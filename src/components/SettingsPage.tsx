@@ -266,12 +266,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                             </span>
                             <span className="block text-xs text-zinc-500 dark:text-zinc-400">
                               {!pushSupported
-                                ? 'Not supported in this browser'
+                                ? 'Not supported on this device'
                                 : pushPermission === 'denied'
-                                  ? 'Blocked in browser site settings — tap lock icon to allow'
-                                  : pushPermission === 'granted' || pushSubscribed
-                                    ? `Active — ${companion.personaName} alerts appear in your notification bar`
-                                    : `Get WhatsApp-style notifications when ${companion.personaName} texts you`}
+                                  ? 'Blocked in App/Site Settings — allow Notifications to receive Ishita messages'
+                                  : pushPermission === 'granted' && pushSubscribed
+                                    ? `ON by default — ${companion.personaName} messages appear in your notification bar even when closed`
+                                    : `Turn ON so ${companion.personaName} alerts appear in your status bar when closed`}
                             </span>
                           </span>
                         </span>
@@ -283,7 +283,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                           data-testid="settings-push-toggle"
                           onClick={() => void onTogglePushNotifications()}
                           className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 cursor-pointer disabled:opacity-50 ${
-                            pushPermission === 'granted'
+                            pushPermission === 'granted' && pushSubscribed
                               ? 'bg-rose-600 justify-end'
                               : 'bg-zinc-300 dark:bg-zinc-700 justify-start'
                           }`}

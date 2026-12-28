@@ -11,24 +11,31 @@ import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
+const DATABASE_ID = firebaseConfig.firestoreDatabaseId;
+
+export function getPublicFirestoreDocRestUrl(docPath: string): string {
+  const clean = docPath.replace(/^\/+/, '');
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(DATABASE_ID)}/documents/${clean}`;
+}
+
 function createFirestoreInstance(): Firestore {
-  const databaseId = firebaseConfig.firestoreDatabaseId;
   try {
-    // Force long-polling with an 8s hanging-GET cap (< Firestore's 10s OnlineStateTracker timeout)
-    // so buffering proxies, mobile carriers, and preview iframes never stall past 10 seconds.
+    // Buffering proxies in preview iframes and mobile carriers abort CI=0 streaming XHRs
+    // (causing net::ERR_ABORTED and exceeding OnlineStateTracker's 10s timer).
+    // Forcing long-polling (CI=1) with a steady 20s idle poll connects cleanly on the first attempt.
     return initializeFirestore(
       app,
       {
         experimentalForceLongPolling: true,
         experimentalLongPollingOptions: {
-          timeoutSeconds: 8,
+          timeoutSeconds: 20,
         },
         ignoreUndefinedProperties: true,
       },
-      databaseId,
+      DATABASE_ID,
     );
   } catch {
-    return getFirestore(app, databaseId);
+    return getFirestore(app, DATABASE_ID);
   }
 }
 
@@ -88,52 +95,92 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-let connectionCheckStarted = false;
+let connectionCheckInFlight = false;
+let connectionCheckSucceeded = false;
+
+async function prewarmFirestoreSocket(timeoutMs = 5000): Promise<boolean> {
+  if (typeof fetch !== 'function') return true;
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    // Stateless REST check to publicly readable appConfig/companion (404 = DB reachable & healthy).
+    // Pre-warms DNS/TCP/TLS/HTTP2 so WebChannel Listen connects instantly instead of stalling 10s.
+    const resp = await fetch(getPublicFirestoreDocRestUrl('appConfig/companion'), {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    return resp.status === 200 || resp.status === 404 || resp.status === 403;
+  } catch {
+    return false;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
 
 async function testConnection() {
-  if (connectionCheckStarted) return;
+  if (connectionCheckInFlight || connectionCheckSucceeded) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return;
   }
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
     return;
   }
-  connectionCheckStarted = true;
-
-  const probe = async () => {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  };
+  connectionCheckInFlight = true;
   try {
-    await probe();
+    const reachable = await prewarmFirestoreSocket(5000);
+    if (!reachable) {
+      if (typeof window !== 'undefined') {
+        window.addEventListener('online', () => {
+          void testConnection();
+        }, { once: true });
+      }
+      return;
+    }
+    // Only open a WebChannel Listen stream once the user is actually signed in,
+    // keeping unauthenticated boot fast and free of unnecessary Listen channel timeouts.
+    if (!auth.currentUser) {
+      connectionCheckSucceeded = true;
+      return;
+    }
+    await getDocFromServer(doc(db, 'appConfig', 'companion'));
+    connectionCheckSucceeded = true;
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        return;
-      }
-      try {
-        await probe();
-      } catch (retryErr) {
-        if (retryErr instanceof Error && retryErr.message.includes('the client is offline')) {
-          console.error('Please check your Firebase configuration.');
-        }
+      console.warn('Firestore is currently operating in offline mode; waiting to reconnect.');
+      if (typeof window !== 'undefined') {
+        window.addEventListener('online', () => {
+          void testConnection();
+        }, { once: true });
       }
     }
+  } finally {
+    connectionCheckInFlight = false;
   }
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const scheduleCheck = () => {
-    if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+    if (connectionCheckSucceeded) return;
+    if (document.visibilityState !== 'visible' || navigator.onLine === false) {
+      return;
+    }
+    const run = () => {
       void testConnection();
+    };
+    if ('requestIdleCallback' in window) {
+      (window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback(run, { timeout: 2500 });
+    } else {
+      globalThis.setTimeout(run, 1200);
     }
   };
-  if (document.visibilityState === 'visible' && navigator.onLine !== false) {
-    void testConnection();
+  if (document.readyState === 'complete') {
+    scheduleCheck();
   } else {
-    document.addEventListener('visibilitychange', scheduleCheck, { once: true });
-    window.addEventListener('online', scheduleCheck, { once: true });
+    window.addEventListener('load', scheduleCheck, { once: true });
   }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') scheduleCheck();
+  });
 } else {
   void testConnection();
 }

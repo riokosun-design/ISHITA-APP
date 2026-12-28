@@ -15,7 +15,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, OperationType, handleFirestoreError } from './firebase';
+import { db, OperationType, getPublicFirestoreDocRestUrl, handleFirestoreError } from './firebase';
 import { TARA_AVATAR_URL } from '../data/catalog';
 import {
   BOOTSTRAP_SUPER_ADMIN_EMAIL,
@@ -187,7 +187,7 @@ export function createDefaultUserProfile(
     trialUsed: false,
     dailyMsgCount: 0,
     dailyCallSeconds: 0,
-    coinBalance: role === 'super_admin' ? 99999 : 120,
+    coinBalance: role === 'super_admin' ? 99999 : 0,
     themePref: 'dark',
     quietHoursStart: 23,
     quietHoursEnd: 8,
@@ -376,16 +376,43 @@ function parseGlobalCompanionConfigDoc(d: Record<string, unknown>): AppGlobalCon
   };
 }
 
+function unwrapRestValue(field: Record<string, unknown> | undefined): unknown {
+  if (!field) return undefined;
+  if ('stringValue' in field) return field.stringValue;
+  if ('booleanValue' in field) return field.booleanValue;
+  if ('integerValue' in field) return Number(field.integerValue);
+  if ('doubleValue' in field) return Number(field.doubleValue);
+  if ('timestampValue' in field && typeof field.timestampValue === 'string') {
+    const ms = Date.parse(field.timestampValue);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  return undefined;
+}
+
 export async function fetchGlobalCompanionConfig(): Promise<AppGlobalConfig | null> {
+  if (typeof fetch !== 'function') return null;
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), 5000);
   try {
-    const snap = await getDoc(doc(db, 'appConfig', 'companion'));
-    if (!snap.exists()) return null;
-    const cfg = parseGlobalCompanionConfigDoc(snap.data() as Record<string, unknown>);
+    const resp = await fetch(getPublicFirestoreDocRestUrl('appConfig/companion'), {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as { fields?: Record<string, Record<string, unknown>> };
+    if (!json?.fields) return null;
+    const raw: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(json.fields)) {
+      raw[k] = unwrapRestValue(v);
+    }
+    const cfg = parseGlobalCompanionConfigDoc(raw);
     cacheGlobalConfigLocally(cfg);
     return cfg;
   } catch {
     // Fall back quietly to cached local config if offline/uninitialized
     return null;
+  } finally {
+    globalThis.clearTimeout(timer);
   }
 }
 

@@ -23,6 +23,7 @@ import { ChatMessageList } from './components/ChatMessageList';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GiftSheet } from './components/GiftSheet';
 import { HeaderMoodPicker } from './components/HeaderMoodPicker';
+import { getAuthHeaders } from './lib/authHeaders';
 import { MemoriesModal } from './components/MemoriesModal';
 import { NavigationDrawer } from './components/NavigationDrawer';
 import { OfflineAiModal } from './components/OfflineAiModal';
@@ -77,6 +78,14 @@ import {
 } from './engine/companionLogic';
 import { usePushNotifications } from './hooks/usePushAndPwa';
 import { apiUrl } from './lib/apiBase';
+import {
+  isNativeAndroidApp,
+  nativeHapticLight,
+  nativeHapticSuccess,
+  registerNativeBackButton,
+  showOfflineDownloadCompleteNotification,
+  syncNativeStatusBar,
+} from './lib/nativeAndroid';
 import { OFFLINE_GGUF_CATALOG } from './engine/offlineLocalAi';
 import {
   generateOfflineChatReply,
@@ -595,16 +604,109 @@ function CompanionApp() {
     showNotice(res.message);
   }, [pushNotifications, showNotice]);
 
-  // Sync Tailwind v4 dark class & persist themePref ONLY once loaded (prevents dark->light flash)
+  // Sync Tailwind v4 dark class, Android native status bar icons & persist themePref ONLY once loaded
   useEffect(() => {
     if (!userProfile?.themePref) return;
-    document.documentElement.classList.toggle('dark', userProfile.themePref === 'dark');
+    const isDark = userProfile.themePref === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    void syncNativeStatusBar(isDark);
     try {
       localStorage.setItem('ishita_theme_pref', userProfile.themePref);
     } catch {
       // ignore storage quota errors
     }
   }, [userProfile?.themePref]);
+
+  // Native Android hardware/gesture Back Button: closes open modals/drawer/pages cleanly before minimizing app
+  const backStateRef = useRef({
+    viewerOpen: false,
+    photoGalleryOpen: false,
+    reportOpen: false,
+    memoriesOpen: false,
+    payzapiModalOpen: false,
+    postCallUpsellOpen: false,
+    rewardedAdsOpen: false,
+    offlineAiOpen: false,
+    plansOpen: false,
+    giftsOpen: false,
+    drawerOpen: false,
+    headerMenuOpen: false,
+    activePage: 'chat' as string,
+  });
+  backStateRef.current = {
+    viewerOpen,
+    photoGalleryOpen,
+    reportOpen,
+    memoriesOpen,
+    payzapiModalOpen,
+    postCallUpsellOpen,
+    rewardedAdsOpen,
+    offlineAiOpen,
+    plansOpen,
+    giftsOpen,
+    drawerOpen,
+    headerMenuOpen,
+    activePage,
+  };
+  useEffect(() => {
+    if (!isNativeAndroidApp()) return;
+    return registerNativeBackButton(() => {
+      const s = backStateRef.current;
+      if (s.viewerOpen) {
+        setViewerOpen(false);
+        return true;
+      }
+      if (s.photoGalleryOpen) {
+        setPhotoGalleryOpen(false);
+        return true;
+      }
+      if (s.reportOpen) {
+        setReportOpen(false);
+        return true;
+      }
+      if (s.memoriesOpen) {
+        setMemoriesOpen(false);
+        return true;
+      }
+      if (s.payzapiModalOpen) {
+        setPayzapiModalOpen(false);
+        return true;
+      }
+      if (s.postCallUpsellOpen) {
+        setPostCallUpsellOpen(false);
+        return true;
+      }
+      if (s.rewardedAdsOpen) {
+        setRewardedAdsOpen(false);
+        return true;
+      }
+      if (s.offlineAiOpen) {
+        setOfflineAiOpen(false);
+        return true;
+      }
+      if (s.plansOpen) {
+        setPlansOpen(false);
+        return true;
+      }
+      if (s.giftsOpen) {
+        setGiftsOpen(false);
+        return true;
+      }
+      if (s.headerMenuOpen) {
+        setHeaderMenuOpen(false);
+        return true;
+      }
+      if (s.drawerOpen) {
+        setDrawerOpen(false);
+        return true;
+      }
+      if (s.activePage !== 'chat') {
+        setActivePage('chat');
+        return true;
+      }
+      return false;
+    });
+  }, []);
 
   // Persist Guest Preview state locally when not signed in with Firebase
   useEffect(() => {
@@ -1072,10 +1174,11 @@ function CompanionApp() {
           const chatController = new AbortController();
           const chatTimeout = window.setTimeout(() => chatController.abort(), 17_000);
           try {
+            const authHeaders = await getAuthHeaders();
             const response = await fetch(apiUrl('/api/chat'), {
               method: 'POST',
               signal: chatController.signal,
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', ...authHeaders },
               body: payloadJson,
             });
             if (response.status === 429) {
@@ -2694,7 +2797,7 @@ function CompanionApp() {
         }).catch(() => {});
         void writeTransactionToFirestore(packTx).catch(() => {});
       }
-      showNotice(order.grantedDescription || 'Gemini 4 Live voice minutes unlocked via UPI!');
+      showNotice(order.grantedDescription || 'Live voice minutes unlocked via UPI!');
       return;
     }
 
@@ -2741,17 +2844,17 @@ function CompanionApp() {
     }
   };
 
-  // Virtual Gift entry point: Day-1 Free Rose or existing wallet coins deliver directly; paid gifts go via PayZapi UPI QR
+  // Virtual Gift entry point: ONLY Day-1 Free Welcome Rose delivers free; every paid gift MUST complete PayZapi UPI checkout
   const handleSendGift = async (
     gift: GiftItem,
     provider: 'revenuecat' | 'cashfree' | 'razorpay' = 'cashfree',
     options?: { useWelcomeRose?: boolean },
   ) => {
     if (!userProfile || !companion || giftBusy) return;
+    nativeHapticLight();
     const isFreeWelcomeRose = Boolean(options?.useWelcomeRose && gift.id === 'gift_rose');
-    const canAffordWithCoins = userProfile.coinBalance >= gift.coinCost;
-    if (isFreeWelcomeRose || canAffordWithCoins) {
-      await deliverGiftInChat(gift, provider, { useWelcomeRose: isFreeWelcomeRose });
+    if (isFreeWelcomeRose) {
+      await deliverGiftInChat(gift, provider, { useWelcomeRose: true });
       return;
     }
     await openPayZapiCheckout({
@@ -3452,7 +3555,9 @@ function CompanionApp() {
             open={offlineAiOpen}
             onClose={() => setOfflineAiOpen(false)}
             onOfflineReady={(model) => {
-              showNotice(`Offline AI active: ${model.displayName} — chat anytime without internet!`);
+              nativeHapticSuccess();
+              void showOfflineDownloadCompleteNotification(model.displayName);
+              showNotice(`${model.displayName} fitted inside Ishita — ready to chat offline!`);
             }}
           />
 
