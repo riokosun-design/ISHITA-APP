@@ -656,14 +656,27 @@ jobs:
           INPUT_VERSION_CODE: ${{ github.event.inputs.version_code || '1' }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+          MISSING=""
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] && MISSING="$MISSING ANDROID_KEYSTORE_BASE64"
+          [ -z "$ANDROID_KEYSTORE_PASSWORD" ] && MISSING="$MISSING ANDROID_KEYSTORE_PASSWORD"
+          [ -z "$ANDROID_KEY_ALIAS" ] && MISSING="$MISSING ANDROID_KEYSTORE_ALIAS"
+          [ -z "$ANDROID_KEY_PASSWORD" ] && MISSING="$MISSING ANDROID_KEY_PASSWORD"
+
+          if [ -z "$MISSING" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/release.keystore
+            if [ ! -s android/app/release.keystore ]; then
+              echo "::error::Decoded android/app/release.keystore is empty. Please re-copy ANDROID_KEYSTORE_BASE64."
+              exit 1
+            fi
             echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
+            echo "Release keystore decoded successfully (stable permanent SHA-1 active)."
+            keytool -list -keystore android/app/release.keystore -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" 2>/dev/null | grep -E "SHA1|SHA256|Alias" || echo "Note: Could not pre-verify keystore alias with keytool; Gradle will report exact error if password/alias differs."
           else
             echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
+            echo "WARNING: Falling back to temporary debug keystore. Missing secret(s):$MISSING"
           fi
 
           python3 - <<'EOF'
@@ -688,23 +701,35 @@ jobs:
               )
           )
           if has_ks and "signingConfigs {" not in content:
+              m_bt = re.search(r'(?m)^([ \t]*)buildTypes\s*\{', content)
+              if not m_bt:
+                  raise RuntimeError("Could not locate buildTypes { block in android/app/build.gradle")
+              indent = m_bt.group(1)
+              inner = indent + "    "
+              deep = inner + "    "
               signing_block = (
-                  "    signingConfigs {\n"
-                  "        release {\n"
-                  "            storeFile file('release.keystore')\n"
-                  "            storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')\n"
-                  "            keyAlias System.getenv('ANDROID_KEY_ALIAS')\n"
-                  "            keyPassword System.getenv('ANDROID_KEY_PASSWORD')\n"
-                  "        }\n"
-                  "    }\n"
-                  "    buildTypes {"
+                  f"{indent}signingConfigs {{\n"
+                  f"{inner}release {{\n"
+                  f"{deep}storeFile file('release.keystore')\n"
+                  f"{deep}storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')\n"
+                  f"{deep}keyAlias System.getenv('ANDROID_KEY_ALIAS')?.trim()\n"
+                  f"{deep}keyPassword System.getenv('ANDROID_KEY_PASSWORD')\n"
+                  f"{inner}}}\n"
+                  f"{indent}}}\n"
+                  f"{m_bt.group(0)}"
               )
-              content = content.replace("    buildTypes {", signing_block, 1)
-              content = content.replace(
-                  "        release {",
-                  "        release {\n            signingConfig signingConfigs.release",
-                  1,
+              before_bt = content[:m_bt.start()]
+              after_bt = content[m_bt.end():]
+              # Inject signingConfig strictly inside buildTypes.release, never signingConfigs.release
+              after_bt, n_rel = re.subn(
+                  r'(\brelease\s*\{)',
+                  rf'\1\n{deep}signingConfig signingConfigs.release',
+                  after_bt,
+                  count=1,
               )
+              if n_rel == 0:
+                  raise RuntimeError("Could not locate release { block inside buildTypes in android/app/build.gradle")
+              content = before_bt + signing_block + after_bt
 
           # Enable R8 code obfuscation & resource shrinking on release builds
           content = re.sub(r'minifyEnabled\s+false', 'minifyEnabled true', content)
@@ -749,8 +774,8 @@ jobs:
         working-directory: android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEYSTORE_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
@@ -769,6 +794,8 @@ jobs:
           APK_FILE=$(ls ishita-release-signed.apk ishita-debug.apk 2>/dev/null | head -n 1 || true)
           if [ -n "$APK_FILE" ]; then
             echo "=== Firebase Android App Setup ==="
+            echo "Signing mode: $([ "$HAS_RELEASE_KEYSTORE" = "true" ] && echo "RELEASE (STABLE PERMANENT SHA-1)" || echo "DEBUG (TEMPORARY RANDOM SHA-1)")"
+            echo "APK file: $APK_FILE"
             echo "Package name: com.ishita.companion"
             keytool -printcert -jarfile "$APK_FILE" | grep -E "SHA1:|SHA256:" || true
             echo "=================================="
