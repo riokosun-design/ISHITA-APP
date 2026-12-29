@@ -6,6 +6,7 @@ import {
   checkNativeNotificationPermission,
   ensureAndroidNotificationChannel,
   isNativeAndroidApp,
+  openNativeNotificationSettings,
   registerNativeAppStateListener,
   requestNativeNotificationPermission,
   scheduleProactiveOfflineAlerts,
@@ -151,28 +152,26 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
     });
   }, [isNativeAndroid, params.enabled, params.language, params.personaName, params.userName]);
 
-  // Initialize Android native notification channel + auto-enable by default OR register Service Worker on Web
+  // Initialize Android native notification channel & live status sync (independent of userId so auth changes never cancel prompt)
   useEffect(() => {
     if (isNativeAndroid) {
       let active = true;
-      const optedOut = (() => {
-        try {
-          return localStorage.getItem(NOTIF_OPT_OUT_KEY) === '1';
-        } catch {
-          return false;
-        }
-      })();
-
-      void ensureAndroidNotificationChannel().then(async () => {
+      const syncNativeStatus = async (allowPrompt: boolean) => {
+        const optedOut = (() => {
+          try {
+            return localStorage.getItem(NOTIF_OPT_OUT_KEY) === '1';
+          } catch {
+            return false;
+          }
+        })();
+        await ensureAndroidNotificationChannel();
         if (!active) return;
         let perm = await checkNativeNotificationPermission();
         if (!active) return;
 
-        // Default ON: automatically show Android 13+ notification permission prompt once on first launch
-        if (perm === 'prompt' && !optedOut && params.enabled !== false && !autoPromptAttemptedRef.current) {
+        if (allowPrompt && perm === 'prompt' && !optedOut && !autoPromptAttemptedRef.current) {
           autoPromptAttemptedRef.current = true;
-          // Small delay so onboarding/UI paints smoothly first before Android's native dialog
-          await new Promise((r) => globalThis.setTimeout(r, 900));
+          await new Promise((r) => globalThis.setTimeout(r, 600));
           if (!active) return;
           perm = await requestNativeNotificationPermission();
           if (!active) return;
@@ -181,16 +180,17 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
         const isGranted = perm === 'granted';
         setPermission(isGranted ? 'granted' : perm === 'denied' ? 'denied' : 'default');
         setIsSubscribed(isGranted && !optedOut);
-        if (isGranted && !optedOut && params.enabled !== false) {
-          // Clear any old pending alarm while actively inside the app
+        if (isGranted && !optedOut) {
           void cancelProactiveOfflineAlerts();
         }
-      });
+      };
+
+      void syncNativeStatus(true);
 
       const unsubState = registerNativeAppStateListener((isActive) => {
         appInForegroundRef.current = isActive;
         if (isActive) {
-          void cancelProactiveOfflineAlerts();
+          void syncNativeStatus(false);
         } else {
           scheduleBackgroundCheckIns();
         }
@@ -200,7 +200,7 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
         if (document.visibilityState === 'hidden') {
           scheduleBackgroundCheckIns();
         } else if (document.visibilityState === 'visible') {
-          void cancelProactiveOfflineAlerts();
+          void syncNativeStatus(false);
         }
       };
       document.addEventListener('visibilitychange', onVisibility);
@@ -262,20 +262,30 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
     if (isNativeAndroid) {
       setBusy(true);
       try {
+        const before = await checkNativeNotificationPermission();
+        if (before === 'granted') {
+          setPermission('granted');
+          setIsSubscribed(true);
+          scheduleBackgroundCheckIns();
+          return { granted: true, subscribed: true };
+        }
         const next = await requestNativeNotificationPermission();
         const granted = next === 'granted';
         setPermission(granted ? 'granted' : next === 'denied' ? 'denied' : 'default');
         setIsSubscribed(granted);
         if (granted) {
           scheduleBackgroundCheckIns();
+          return { granted: true, subscribed: true };
         }
-        return granted
-          ? { granted: true, subscribed: true }
-          : {
-              granted: false,
-              subscribed: false,
-              reason: 'Allow Notifications in Android App Settings for Rimi AI.',
-            };
+        // If Android OS suppressed the prompt (previously denied), jump straight to Rimi AI's Notification Settings!
+        const opened = await openNativeNotificationSettings();
+        return {
+          granted: false,
+          subscribed: false,
+          reason: opened
+            ? 'Turn ON "Notifications" in the opened screen, then return to Rimi AI.'
+            : 'Allow Notifications in Android App Settings for Rimi AI.',
+        };
       } finally {
         setBusy(false);
       }
@@ -469,6 +479,12 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
     webPushSupported,
   ]);
 
+  const openNotificationSettings = useCallback(async () => {
+    if (isNativeAndroid) {
+      await openNativeNotificationSettings();
+    }
+  }, [isNativeAndroid]);
+
   return {
     supported,
     permission,
@@ -476,6 +492,7 @@ export function usePushNotifications(params: UsePushNotificationsParams) {
     busy,
     enablePushNotifications,
     disablePushNotifications,
+    openNotificationSettings,
     showIncomingNotification,
     sendTestNotification,
   };

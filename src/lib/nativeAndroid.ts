@@ -67,6 +67,15 @@ interface NativeGoogleAuthPlugin {
   getSigningInfo?: () => Promise<{ packageName?: string; sha1?: string }>;
 }
 
+interface NativeNotificationHelperPlugin {
+  getNotificationStatus?: () => Promise<{
+    enabled?: boolean;
+    permission?: 'granted' | 'denied' | 'prompt';
+  }>;
+  requestNotificationPermission?: () => Promise<{ permission?: 'granted' | 'denied' | 'prompt' }>;
+  openNotificationSettings?: () => Promise<{ opened?: boolean }>;
+}
+
 interface CapacitorBridgeGlobal {
   isNativePlatform?: () => boolean;
   getPlatform?: () => string;
@@ -76,6 +85,7 @@ interface CapacitorBridgeGlobal {
     StatusBar?: NativeStatusBarPlugin;
     App?: NativeAppPlugin;
     NativeGoogleAuth?: NativeGoogleAuthPlugin;
+    NativeNotificationHelper?: NativeNotificationHelperPlugin;
   };
 }
 
@@ -151,8 +161,31 @@ export async function ensureAndroidNotificationChannel(): Promise<void> {
   }
 }
 
+export async function openNativeNotificationSettings(): Promise<boolean> {
+  if (!isNativeAndroidApp()) return false;
+  const helper = getCapacitorGlobal()?.Plugins?.NativeNotificationHelper;
+  if (!helper?.openNotificationSettings) return false;
+  try {
+    const res = await helper.openNotificationSettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
+}
+
 export async function checkNativeNotificationPermission(): Promise<'granted' | 'denied' | 'prompt'> {
   if (!isNativeAndroidApp()) return 'prompt';
+  const helper = getCapacitorGlobal()?.Plugins?.NativeNotificationHelper;
+  if (helper?.getNotificationStatus) {
+    try {
+      const status = await helper.getNotificationStatus();
+      if (status?.enabled || status?.permission === 'granted') return 'granted';
+      if (status?.permission === 'denied') return 'denied';
+      if (status?.permission === 'prompt') return 'prompt';
+    } catch {
+      // fall through to LocalNotifications plugin
+    }
+  }
   const localNotifs = getCapacitorGlobal()?.Plugins?.LocalNotifications;
   if (!localNotifs?.checkPermissions) return 'prompt';
   try {
@@ -169,15 +202,30 @@ export async function requestNativeNotificationPermission(): Promise<'granted' |
   if (!isNativeAndroidApp()) return 'denied';
   await ensureAndroidNotificationChannel();
   const localNotifs = getCapacitorGlobal()?.Plugins?.LocalNotifications;
-  if (!localNotifs?.requestPermissions) return 'denied';
-  try {
-    const res = await localNotifs.requestPermissions();
-    if (res?.display === 'granted') return 'granted';
-    if (res?.display === 'denied') return 'denied';
-    return 'prompt';
-  } catch {
-    return 'denied';
+  if (localNotifs?.requestPermissions) {
+    try {
+      const res = await localNotifs.requestPermissions();
+      if (res?.display === 'granted') return 'granted';
+      const helperStatus = await checkNativeNotificationPermission();
+      if (helperStatus === 'granted') return 'granted';
+      if (res?.display === 'denied') return 'denied';
+      return 'prompt';
+    } catch {
+      // fall through to native helper
+    }
   }
+  const helper = getCapacitorGlobal()?.Plugins?.NativeNotificationHelper;
+  if (helper?.requestNotificationPermission) {
+    try {
+      const res = await helper.requestNotificationPermission();
+      if (res?.permission === 'granted') return 'granted';
+      if (res?.permission === 'denied') return 'denied';
+      return 'prompt';
+    } catch {
+      return 'denied';
+    }
+  }
+  return 'denied';
 }
 
 export async function showNativeAndroidNotification(params: {

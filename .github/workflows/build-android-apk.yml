@@ -201,18 +201,18 @@ jobs:
               '        <item name="android:windowBackground">#141416</item>\n'
               '    </style>\n'
               '    <style name="AppTheme.NoActionBarLaunch" parent="AppTheme.NoActionBar">\n'
-              '        <item name="android:background">#0b0314</item>\n'
+              '        <item name="android:background">#020105</item>\n'
               '    </style>\n'
               '</resources>\n'
           )
           styles_path.write_text(styles_xml, encoding="utf-8")
 
-          # 2. ic_launcher_background.xml: deep obsidian purple matching the new Rimi AI logo
+          # 2. ic_launcher_background.xml: deep obsidian black matching the minimal Rimi AI logo
           bg_path = Path("android/app/src/main/res/values/ic_launcher_background.xml")
           bg_path.write_text(
               '<?xml version="1.0" encoding="utf-8"?>\n'
               '<resources>\n'
-              '    <color name="ic_launcher_background">#0b0314</color>\n'
+              '    <color name="ic_launcher_background">#020105</color>\n'
               '</resources>\n',
               encoding="utf-8",
           )
@@ -355,18 +355,128 @@ jobs:
           google_plugin_java.parent.mkdir(parents=True, exist_ok=True)
           google_plugin_java.write_text(google_plugin_src, encoding="utf-8")
 
-          # 4. MainActivity.java: register NativeGoogleAuthPlugin + enforce native WindowInsets padding
-          #    so background installs (e.g. Play Store) or orientation/shade events NEVER cause status/nav bar overlap.
+          # 3b. NativeNotificationHelperPlugin.java: real OS notification status, one-tap Android Notification Settings & direct prompt
+          notif_plugin_java = Path("android/app/src/main/java/com/ishita/companion/NativeNotificationHelperPlugin.java")
+          notif_plugin_src = (
+              "package com.ishita.companion;\n\n"
+              "import android.Manifest;\n"
+              "import android.app.Activity;\n"
+              "import android.content.Intent;\n"
+              "import android.content.pm.PackageManager;\n"
+              "import android.net.Uri;\n"
+              "import android.os.Build;\n"
+              "import android.provider.Settings;\n"
+              "import androidx.core.app.ActivityCompat;\n"
+              "import androidx.core.app.NotificationManagerCompat;\n"
+              "import androidx.core.content.ContextCompat;\n"
+              "import com.getcapacitor.JSObject;\n"
+              "import com.getcapacitor.Plugin;\n"
+              "import com.getcapacitor.PluginCall;\n"
+              "import com.getcapacitor.PluginMethod;\n"
+              "import com.getcapacitor.annotation.CapacitorPlugin;\n\n"
+              "@CapacitorPlugin(name = \"NativeNotificationHelper\")\n"
+              "public class NativeNotificationHelperPlugin extends Plugin {\n"
+              "    public static final int REQ_NOTIF_PERMISSION = 4201;\n\n"
+              "    @PluginMethod\n"
+              "    public void getNotificationStatus(PluginCall call) {\n"
+              "        boolean enabled = NotificationManagerCompat.from(getContext()).areNotificationsEnabled();\n"
+              "        String permission = \"granted\";\n"
+              "        if (Build.VERSION.SDK_INT >= 33) {\n"
+              "            int state = ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS);\n"
+              "            if (state == PackageManager.PERMISSION_GRANTED && enabled) {\n"
+              "                permission = \"granted\";\n"
+              "            } else {\n"
+              "                boolean askedBefore = getContext().getSharedPreferences(\"rimi_prefs\", 0)\n"
+              "                    .getBoolean(\"notif_prompted_once\", false);\n"
+              "                permission = askedBefore ? \"denied\" : \"prompt\";\n"
+              "            }\n"
+              "        } else {\n"
+              "            permission = enabled ? \"granted\" : \"denied\";\n"
+              "        }\n"
+              "        JSObject ret = new JSObject();\n"
+              "        ret.put(\"enabled\", enabled && \"granted\".equals(permission));\n"
+              "        ret.put(\"permission\", permission);\n"
+              "        call.resolve(ret);\n"
+              "    }\n\n"
+              "    @PluginMethod\n"
+              "    public void requestNotificationPermission(PluginCall call) {\n"
+              "        if (Build.VERSION.SDK_INT < 33) {\n"
+              "            boolean enabled = NotificationManagerCompat.from(getContext()).areNotificationsEnabled();\n"
+              "            JSObject ret = new JSObject();\n"
+              "            ret.put(\"permission\", enabled ? \"granted\" : \"denied\");\n"
+              "            call.resolve(ret);\n"
+              "            return;\n"
+              "        }\n"
+              "        Activity activity = getActivity();\n"
+              "        if (activity == null) {\n"
+              "            JSObject ret = new JSObject();\n"
+              "            ret.put(\"permission\", \"denied\");\n"
+              "            call.resolve(ret);\n"
+              "            return;\n"
+              "        }\n"
+              "        int state = ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS);\n"
+              "        if (state == PackageManager.PERMISSION_GRANTED) {\n"
+              "            boolean enabled = NotificationManagerCompat.from(getContext()).areNotificationsEnabled();\n"
+              "            JSObject ret = new JSObject();\n"
+              "            ret.put(\"permission\", enabled ? \"granted\" : \"denied\");\n"
+              "            call.resolve(ret);\n"
+              "            return;\n"
+              "        }\n"
+              "        getContext().getSharedPreferences(\"rimi_prefs\", 0).edit().putBoolean(\"notif_prompted_once\", true).apply();\n"
+              "        ActivityCompat.requestPermissions(activity, new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF_PERMISSION);\n"
+              "        JSObject ret = new JSObject();\n"
+              "        ret.put(\"permission\", \"prompt\");\n"
+              "        call.resolve(ret);\n"
+              "    }\n\n"
+              "    @PluginMethod\n"
+              "    public void openNotificationSettings(PluginCall call) {\n"
+              "        try {\n"
+              "            Intent intent;\n"
+              "            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {\n"
+              "                intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);\n"
+              "                intent.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());\n"
+              "            } else {\n"
+              "                intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);\n"
+              "                intent.setData(Uri.parse(\"package:\" + getContext().getPackageName()));\n"
+              "            }\n"
+              "            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);\n"
+              "            getContext().startActivity(intent);\n"
+              "            JSObject ret = new JSObject();\n"
+              "            ret.put(\"opened\", true);\n"
+              "            call.resolve(ret);\n"
+              "        } catch (Exception e) {\n"
+              "            JSObject ret = new JSObject();\n"
+              "            ret.put(\"opened\", false);\n"
+              "            call.resolve(ret);\n"
+              "        }\n"
+              "    }\n"
+              "}\n"
+          )
+          notif_plugin_java.write_text(notif_plugin_src, encoding="utf-8")
+
+          # 4. MainActivity.java: register NativeGoogleAuthPlugin + NativeNotificationHelperPlugin,
+          #    create high-importance channel & auto-prompt POST_NOTIFICATIONS like WhatsApp,
+          #    and enforce native WindowInsets padding so system bars never overlap.
           main_java = Path("android/app/src/main/java/com/ishita/companion/MainActivity.java")
           main_java.parent.mkdir(parents=True, exist_ok=True)
           java_src = (
               "package com.ishita.companion;\n\n"
+              "import android.Manifest;\n"
+              "import android.app.Notification;\n"
+              "import android.app.NotificationChannel;\n"
+              "import android.app.NotificationManager;\n"
+              "import android.content.SharedPreferences;\n"
+              "import android.content.pm.PackageManager;\n"
               "import android.graphics.Color;\n"
               "import android.os.Build;\n"
               "import android.os.Bundle;\n"
+              "import android.os.Handler;\n"
+              "import android.os.Looper;\n"
               "import android.view.View;\n"
               "import android.view.Window;\n"
               "import android.webkit.WebView;\n"
+              "import androidx.core.app.ActivityCompat;\n"
+              "import androidx.core.content.ContextCompat;\n"
               "import androidx.core.graphics.Insets;\n"
               "import androidx.core.view.ViewCompat;\n"
               "import androidx.core.view.WindowCompat;\n"
@@ -374,6 +484,38 @@ jobs:
               "import androidx.core.view.WindowInsetsControllerCompat;\n"
               "import com.getcapacitor.BridgeActivity;\n\n"
               "public class MainActivity extends BridgeActivity {\n"
+              "    private void ensureDefaultNotificationChannel() {\n"
+              "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {\n"
+              "            NotificationManager nm = getSystemService(NotificationManager.class);\n"
+              "            if (nm == null) return;\n"
+              "            NotificationChannel channel = new NotificationChannel(\n"
+              "                \"ishita_messages\",\n"
+              "                \"Rimi AI Messages\",\n"
+              "                NotificationManager.IMPORTANCE_HIGH\n"
+              "            );\n"
+              "            channel.setDescription(\"New messages, voice replies, and updates from Rimi\");\n"
+              "            channel.enableVibration(true);\n"
+              "            channel.enableLights(true);\n"
+              "            channel.setLightColor(Color.parseColor(\"#9333ea\"));\n"
+              "            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);\n"
+              "            nm.createNotificationChannel(channel);\n"
+              "        }\n"
+              "    }\n\n"
+              "    private void maybeAutoPromptNotifications() {\n"
+              "        if (Build.VERSION.SDK_INT < 33) return;\n"
+              "        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {\n"
+              "            return;\n"
+              "        }\n"
+              "        SharedPreferences prefs = getSharedPreferences(\"rimi_prefs\", 0);\n"
+              "        if (prefs.getBoolean(\"notif_prompted_once\", false)) return;\n"
+              "        new Handler(Looper.getMainLooper()).postDelayed(() -> {\n"
+              "            if (isFinishing() || isDestroyed()) return;\n"
+              "            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {\n"
+              "                prefs.edit().putBoolean(\"notif_prompted_once\", true).apply();\n"
+              "                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, NativeNotificationHelperPlugin.REQ_NOTIF_PERMISSION);\n"
+              "            }\n"
+              "        }, 450);\n"
+              "    }\n\n"
               "    private void applySystemBarSafety() {\n"
               "        Window window = getWindow();\n"
               "        if (window == null) return;\n"
@@ -398,11 +540,13 @@ jobs:
               "    }\n\n"
               "    @Override\n"
               "    protected void onCreate(Bundle savedInstanceState) {\n"
-              "        // Register custom native Google Sign-In plugin before Bridge initializes\n"
+              "        // Register custom native plugins before Bridge initializes\n"
               "        registerPlugin(NativeGoogleAuthPlugin.class);\n"
+              "        registerPlugin(NativeNotificationHelperPlugin.class);\n"
               "        super.onCreate(savedInstanceState);\n"
               "        // Defense-in-depth: always block remote WebView DevTools inspection\n"
               "        WebView.setWebContentsDebuggingEnabled(false);\n"
+              "        ensureDefaultNotificationChannel();\n"
               "        View contentView = findViewById(android.R.id.content);\n"
               "        if (contentView != null) {\n"
               "            contentView.setBackgroundColor(Color.parseColor(\"#141416\"));\n"
@@ -417,6 +561,7 @@ jobs:
               "            });\n"
               "        }\n"
               "        applySystemBarSafety();\n"
+              "        maybeAutoPromptNotifications();\n"
               "    }\n\n"
               "    @Override\n"
               "    public void onResume() {\n"
@@ -433,7 +578,7 @@ jobs:
               "}\n"
           )
           main_java.write_text(java_src, encoding="utf-8")
-          print("Configured NativeGoogleAuthPlugin + safe Android system bars with persistent WindowInsets padding.")
+          print("Configured NativeGoogleAuthPlugin + NativeNotificationHelperPlugin + WhatsApp-style default notifications.")
           EOF
 
       - name: Apply Rimi AI launcher icons (new logo, zero white border)
@@ -585,13 +730,14 @@ jobs:
               "-keep class com.capacitorjs.** { *; }\n"
               "-keep class com.ishita.companion.MainActivity { *; }\n"
               "-keep class com.ishita.companion.NativeGoogleAuthPlugin { *; }\n"
+              "-keep class com.ishita.companion.NativeNotificationHelperPlugin { *; }\n"
               "-keep class com.google.android.gms.auth.api.signin.** { *; }\n"
               "-keep class com.google.android.gms.common.api.ApiException { *; }\n"
               "-keepattributes *Annotation*,Signature,JavascriptInterface\n"
               "-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }\n"
           )
           existing_pg = proguard_path.read_text(encoding="utf-8") if proguard_path.exists() else ""
-          if "NativeGoogleAuthPlugin" not in existing_pg:
+          if "NativeNotificationHelperPlugin" not in existing_pg:
               proguard_path.write_text(existing_pg + proguard_extra, encoding="utf-8")
 
           gradle_path.write_text(content, encoding="utf-8")

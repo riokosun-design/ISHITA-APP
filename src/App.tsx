@@ -3624,6 +3624,7 @@ function CompanionApp() {
               pushSubscribed={pushNotifications.isSubscribed}
               pushBusy={pushNotifications.busy}
               onTogglePushNotifications={handleTogglePushNotifications}
+              onOpenNotificationSettings={pushNotifications.openNotificationSettings}
               onSendTestNotification={handleSendTestNotification}
               onOpenMemories={() => setMemoriesOpen(true)}
               onChangeLanguage={(lang) => void handleChangeLanguage(lang)}

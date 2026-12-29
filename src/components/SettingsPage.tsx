@@ -9,12 +9,14 @@ import {
   Globe,
   MessageCircle,
   Moon,
+  Settings,
   Shield,
   ShieldAlert,
   Sparkles,
   Sun,
 } from 'lucide-react';
 import { LANGUAGE_OPTIONS } from '../data/catalog';
+import { isNativeAndroidApp } from '../lib/nativeAndroid';
 import type { CompanionState, LanguagePref, UserProfile } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -34,6 +36,7 @@ interface SettingsPageProps {
   pushSubscribed?: boolean;
   pushBusy?: boolean;
   onTogglePushNotifications?: () => Promise<void>;
+  onOpenNotificationSettings?: () => Promise<void>;
   onSendTestNotification?: () => Promise<void>;
   onOpenSafetyGuide: () => void;
 }
@@ -61,10 +64,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   pushSubscribed = false,
   pushBusy = false,
   onTogglePushNotifications,
+  onOpenNotificationSettings,
   onSendTestNotification,
   onOpenSafetyGuide,
 }) => {
   const [section, setSection] = useState<SettingsSection>('main');
+  const isNativeApk = isNativeAndroidApp();
 
   const handleBackClick = () => {
     if (section !== 'main') {
@@ -291,18 +296,32 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                           <span className="w-5 h-5 rounded-full bg-white shadow-xs transition-transform" />
                         </button>
                       </div>
-                      {onSendTestNotification && pushSupported && (
-                        <div className="pl-7.5 flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={pushBusy}
-                            data-testid="settings-test-push-btn"
-                            onClick={() => void onSendTestNotification()}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
-                          >
-                            <BellRing className="w-3.5 h-3.5" />
-                            <span>Send Test Notification</span>
-                          </button>
+                      {pushSupported && (onSendTestNotification || (pushPermission === 'denied' && onOpenNotificationSettings)) && (
+                        <div className="pl-7.5 flex flex-wrap items-center gap-2">
+                          {pushPermission === 'denied' && onOpenNotificationSettings && isNativeApk && (
+                            <button
+                              type="button"
+                              disabled={pushBusy}
+                              data-testid="settings-open-notif-settings-btn"
+                              onClick={() => void onOpenNotificationSettings()}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <Settings className="w-3.5 h-3.5" />
+                              <span>Allow in Android Settings</span>
+                            </button>
+                          )}
+                          {onSendTestNotification && (
+                            <button
+                              type="button"
+                              disabled={pushBusy}
+                              data-testid="settings-test-push-btn"
+                              onClick={() => void onSendTestNotification()}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <BellRing className="w-3.5 h-3.5" />
+                              <span>Send Test Notification</span>
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -310,13 +329,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 </div>
               </section>
 
-              {/* Install PWA Home Screen App */}
-              <section className="space-y-2">
-                <h2 className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-1">
-                  Mobile App &amp; Background Alerts
-                </h2>
-                <PWAInstallButton />
-              </section>
+              {/* Install PWA Home Screen App (Web/Browser only — hidden inside native Android APK) */}
+              {!isNativeApk && (
+                <section className="space-y-2">
+                  <h2 className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-1">
+                    Mobile App &amp; Background Alerts
+                  </h2>
+                  <PWAInstallButton />
+                </section>
+              )}
 
               {/* 4. Privacy Policy, Terms & Safety */}
               <section className="space-y-2">
