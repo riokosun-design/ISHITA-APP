@@ -56,6 +56,17 @@ interface NativeAppPlugin {
   minimizeApp?: () => Promise<void>;
 }
 
+interface NativeGoogleAuthPlugin {
+  signIn?: (opts: { serverClientId: string }) => Promise<{
+    idToken: string;
+    email?: string;
+    displayName?: string;
+    photoUrl?: string;
+  }>;
+  signOut?: () => Promise<void>;
+  getSigningInfo?: () => Promise<{ packageName?: string; sha1?: string }>;
+}
+
 interface CapacitorBridgeGlobal {
   isNativePlatform?: () => boolean;
   getPlatform?: () => string;
@@ -64,6 +75,7 @@ interface CapacitorBridgeGlobal {
     Haptics?: NativeHapticsPlugin;
     StatusBar?: NativeStatusBarPlugin;
     App?: NativeAppPlugin;
+    NativeGoogleAuth?: NativeGoogleAuthPlugin;
   };
 }
 
@@ -86,6 +98,35 @@ export function isNativeAndroidApp(): boolean {
     return Boolean(isNative && platform === 'android');
   } catch {
     return false;
+  }
+}
+
+export function hasNativeGoogleAuthPlugin(): boolean {
+  if (!isNativeAndroidApp()) return false;
+  return typeof getCapacitorGlobal()?.Plugins?.NativeGoogleAuth?.signIn === 'function';
+}
+
+export async function nativeGoogleSignIn(serverClientId: string): Promise<{
+  idToken: string;
+  email?: string;
+  displayName?: string;
+  photoUrl?: string;
+}> {
+  const plugin = getCapacitorGlobal()?.Plugins?.NativeGoogleAuth;
+  if (!plugin?.signIn) {
+    throw new Error('NATIVE_PLUGIN_MISSING');
+  }
+  return plugin.signIn({ serverClientId });
+}
+
+export async function nativeGoogleSignOut(): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  const plugin = getCapacitorGlobal()?.Plugins?.NativeGoogleAuth;
+  if (!plugin?.signOut) return;
+  try {
+    await plugin.signOut();
+  } catch {
+    // non-fatal
   }
 }
 
@@ -328,10 +369,11 @@ export async function syncNativeStatusBar(isDark: boolean): Promise<void> {
   const statusBar = getCapacitorGlobal()?.Plugins?.StatusBar;
   if (!statusBar) return;
   try {
-    await statusBar.setOverlaysWebView?.({ overlay: true });
+    // Keep overlaysWebView disabled so Android status/nav bars never overlap the WebView
+    await statusBar.setOverlaysWebView?.({ overlay: false });
     // In Capacitor StatusBar: 'DARK' = white icons (for dark backgrounds), 'LIGHT' = dark icons (for light backgrounds)
     await statusBar.setStyle?.({ style: isDark ? 'DARK' : 'LIGHT' });
-    await statusBar.setBackgroundColor?.({ color: '#00000000' });
+    await statusBar.setBackgroundColor?.({ color: isDark ? '#141416' : '#ffffff' });
   } catch {
     // non-fatal
   }

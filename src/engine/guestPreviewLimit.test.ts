@@ -7,6 +7,7 @@ import {
   clearGuestPreviewMsgCount,
   clearPendingGoogleOnboard,
   formatFirebaseAuthError,
+  formatNativeGoogleAuthError,
   getGuestPreviewQuota,
   isGuestPreviewSession,
   loadPendingGoogleOnboard,
@@ -102,18 +103,46 @@ test('formatFirebaseAuthError maps unauthorized-domain with exact host guidance'
   );
   assert.equal(mapped.isUnauthorizedDomain, true);
   assert.equal(mapped.shouldFallbackToRedirect, false);
+  assert.equal(mapped.copyText, 'ishita-app.onrender.com');
   assert.match(mapped.message, /ishita-app\.onrender\.com/);
   assert.match(mapped.message, /Authorized domains/i);
 });
 
-test('formatFirebaseAuthError requests redirect fallback on popup-blocked and unsupported env', () => {
+test('formatFirebaseAuthError disables browser redirect fallback inside Android APK', () => {
   const blocked = formatFirebaseAuthError({ code: 'auth/popup-blocked' });
   assert.equal(blocked.shouldFallbackToRedirect, true);
+  const blockedApk = formatFirebaseAuthError({ code: 'auth/popup-blocked' }, 'localhost', {
+    isNativeApk: true,
+  });
+  assert.equal(blockedApk.shouldFallbackToRedirect, false);
   const unsupported = formatFirebaseAuthError({
     code: 'auth/operation-not-supported-in-this-environment',
   });
   assert.equal(unsupported.shouldFallbackToRedirect, true);
+  const unsupportedApk = formatFirebaseAuthError(
+    { code: 'auth/operation-not-supported-in-this-environment' },
+    'localhost',
+    { isNativeApk: true },
+  );
+  assert.equal(unsupportedApk.shouldFallbackToRedirect, false);
   const closed = formatFirebaseAuthError({ code: 'auth/popup-closed-by-user' });
   assert.equal(closed.shouldFallbackToRedirect, false);
   assert.match(closed.message, /closed/i);
+});
+
+test('formatNativeGoogleAuthError extracts SHA-1 and package name on DEVELOPER_ERROR', () => {
+  const devErr = formatNativeGoogleAuthError(
+    new Error('DEVELOPER_ERROR|com.ishita.companion|AA:BB:CC:DD:EE:FF:11:22:33:44'),
+  );
+  assert.equal(devErr.code, 'native/developer_error');
+  assert.equal(devErr.copyText, 'AA:BB:CC:DD:EE:FF:11:22:33:44');
+  assert.match(devErr.copyLabel || '', /Copy SHA-1/);
+  assert.match(devErr.message, /com\.ishita\.companion/);
+  assert.equal(devErr.shouldFallbackToRedirect, false);
+
+  const cancelled = formatNativeGoogleAuthError(new Error('CANCELLED'));
+  assert.equal(cancelled.code, 'native/cancelled');
+
+  const missing = formatNativeGoogleAuthError(new Error('NATIVE_PLUGIN_MISSING'));
+  assert.equal(missing.code, 'native/plugin-missing');
 });

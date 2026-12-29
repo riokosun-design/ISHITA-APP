@@ -217,7 +217,145 @@ jobs:
               encoding="utf-8",
           )
 
-          # 3. MainActivity.java: enforce native WindowInsets padding on root content view and re-apply on resume/focus
+          # 3. NativeGoogleAuthPlugin.java: true in-app Google account picker dialog (ZERO browser redirect, ZERO localhost domain error)
+          google_plugin_java = Path("android/app/src/main/java/com/ishita/companion/NativeGoogleAuthPlugin.java")
+          google_plugin_src = (
+              "package com.ishita.companion;\n\n"
+              "import android.content.Intent;\n"
+              "import android.content.pm.PackageInfo;\n"
+              "import android.content.pm.PackageManager;\n"
+              "import android.content.pm.Signature;\n"
+              "import android.os.Build;\n"
+              "import androidx.activity.result.ActivityResult;\n"
+              "import com.getcapacitor.JSObject;\n"
+              "import com.getcapacitor.Plugin;\n"
+              "import com.getcapacitor.PluginCall;\n"
+              "import com.getcapacitor.PluginMethod;\n"
+              "import com.getcapacitor.annotation.ActivityCallback;\n"
+              "import com.getcapacitor.annotation.CapacitorPlugin;\n"
+              "import com.google.android.gms.auth.api.signin.GoogleSignIn;\n"
+              "import com.google.android.gms.auth.api.signin.GoogleSignInAccount;\n"
+              "import com.google.android.gms.auth.api.signin.GoogleSignInClient;\n"
+              "import com.google.android.gms.auth.api.signin.GoogleSignInOptions;\n"
+              "import com.google.android.gms.common.api.ApiException;\n"
+              "import com.google.android.gms.tasks.Task;\n"
+              "import java.security.MessageDigest;\n\n"
+              "@CapacitorPlugin(name = \"NativeGoogleAuth\")\n"
+              "public class NativeGoogleAuthPlugin extends Plugin {\n"
+              "    private String getAppSigningSha1() {\n"
+              "        try {\n"
+              "            PackageManager pm = getContext().getPackageManager();\n"
+              "            String pkg = getContext().getPackageName();\n"
+              "            Signature[] sigs;\n"
+              "            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {\n"
+              "                PackageInfo info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);\n"
+              "                if (info.signingInfo == null) return \"\";\n"
+              "                sigs = info.signingInfo.hasMultipleSigners()\n"
+              "                    ? info.signingInfo.getApkContentsSigners()\n"
+              "                    : info.signingInfo.getSigningCertificateHistory();\n"
+              "            } else {\n"
+              "                PackageInfo info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);\n"
+              "                sigs = info.signatures;\n"
+              "            }\n"
+              "            if (sigs == null || sigs.length == 0) return \"\";\n"
+              "            MessageDigest md = MessageDigest.getInstance(\"SHA-1\");\n"
+              "            byte[] digest = md.digest(sigs[0].toByteArray());\n"
+              "            StringBuilder sb = new StringBuilder();\n"
+              "            for (int i = 0; i < digest.length; i++) {\n"
+              "                if (i > 0) sb.append(':');\n"
+              "                sb.append(String.format(\"%02X\", digest[i]));\n"
+              "            }\n"
+              "            return sb.toString();\n"
+              "        } catch (Exception e) {\n"
+              "            return \"\";\n"
+              "        }\n"
+              "    }\n\n"
+              "    @PluginMethod\n"
+              "    public void getSigningInfo(PluginCall call) {\n"
+              "        JSObject ret = new JSObject();\n"
+              "        ret.put(\"packageName\", getContext().getPackageName());\n"
+              "        ret.put(\"sha1\", getAppSigningSha1());\n"
+              "        call.resolve(ret);\n"
+              "    }\n\n"
+              "    @PluginMethod\n"
+              "    public void signIn(PluginCall call) {\n"
+              "        String serverClientId = call.getString(\"serverClientId\");\n"
+              "        if (serverClientId == null || serverClientId.trim().isEmpty()) {\n"
+              "            call.reject(\"MISSING_CLIENT_ID\", \"MISSING_CLIENT_ID\");\n"
+              "            return;\n"
+              "        }\n"
+              "        if (getActivity() == null) {\n"
+              "            call.reject(\"NO_ACTIVITY\", \"NO_ACTIVITY\");\n"
+              "            return;\n"
+              "        }\n"
+              "        GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)\n"
+              "            .requestIdToken(serverClientId.trim())\n"
+              "            .requestEmail()\n"
+              "            .build();\n"
+              "        GoogleSignInClient client = GoogleSignIn.getClient(getActivity(), gso);\n"
+              "        client.signOut().addOnCompleteListener(task -> {\n"
+              "            Intent signInIntent = client.getSignInIntent();\n"
+              "            startActivityForResult(call, signInIntent, \"handleSignInResult\");\n"
+              "        });\n"
+              "    }\n\n"
+              "    @ActivityCallback\n"
+              "    private void handleSignInResult(PluginCall call, ActivityResult result) {\n"
+              "        if (call == null) return;\n"
+              "        Intent data = result != null ? result.getData() : null;\n"
+              "        if (data == null) {\n"
+              "            call.reject(\"CANCELLED\", \"CANCELLED\");\n"
+              "            return;\n"
+              "        }\n"
+              "        Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(data);\n"
+              "        try {\n"
+              "            GoogleSignInAccount account = task.getResult(ApiException.class);\n"
+              "            if (account == null || account.getIdToken() == null || account.getIdToken().isEmpty()) {\n"
+              "                String pkg = getContext().getPackageName();\n"
+              "                String sha1 = getAppSigningSha1();\n"
+              "                call.reject(\"MISSING_ID_TOKEN|\" + pkg + \"|\" + sha1, \"MISSING_ID_TOKEN\");\n"
+              "                return;\n"
+              "            }\n"
+              "            JSObject ret = new JSObject();\n"
+              "            ret.put(\"idToken\", account.getIdToken());\n"
+              "            if (account.getEmail() != null) ret.put(\"email\", account.getEmail());\n"
+              "            if (account.getDisplayName() != null) ret.put(\"displayName\", account.getDisplayName());\n"
+              "            if (account.getPhotoUrl() != null) ret.put(\"photoUrl\", account.getPhotoUrl().toString());\n"
+              "            call.resolve(ret);\n"
+              "        } catch (ApiException e) {\n"
+              "            int statusCode = e.getStatusCode();\n"
+              "            String pkg = getContext().getPackageName();\n"
+              "            String sha1 = getAppSigningSha1();\n"
+              "            if (statusCode == 12501) {\n"
+              "                call.reject(\"CANCELLED\", \"CANCELLED\");\n"
+              "            } else if (statusCode == 10) {\n"
+              "                call.reject(\"DEVELOPER_ERROR|\" + pkg + \"|\" + sha1, \"DEVELOPER_ERROR\");\n"
+              "            } else if (statusCode == 7) {\n"
+              "                call.reject(\"NETWORK_ERROR\", \"NETWORK_ERROR\");\n"
+              "            } else if (statusCode == 12500) {\n"
+              "                call.reject(\"SIGN_IN_FAILED|\" + pkg + \"|\" + sha1, \"SIGN_IN_FAILED\");\n"
+              "            } else {\n"
+              "                call.reject(\"AUTH_ERROR_\" + statusCode + \"|\" + pkg + \"|\" + sha1, \"AUTH_ERROR_\" + statusCode);\n"
+              "            }\n"
+              "        } catch (Exception e) {\n"
+              "            call.reject(\"AUTH_EXCEPTION: \" + e.getMessage(), \"AUTH_EXCEPTION\");\n"
+              "        }\n"
+              "    }\n\n"
+              "    @PluginMethod\n"
+              "    public void signOut(PluginCall call) {\n"
+              "        try {\n"
+              "            GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build();\n"
+              "            GoogleSignInClient client = GoogleSignIn.getClient(getContext(), gso);\n"
+              "            client.signOut().addOnCompleteListener(task -> call.resolve());\n"
+              "        } catch (Exception e) {\n"
+              "            call.resolve();\n"
+              "        }\n"
+              "    }\n"
+              "}\n"
+          )
+          google_plugin_java.parent.mkdir(parents=True, exist_ok=True)
+          google_plugin_java.write_text(google_plugin_src, encoding="utf-8")
+
+          # 4. MainActivity.java: register NativeGoogleAuthPlugin + enforce native WindowInsets padding
           #    so background installs (e.g. Play Store) or orientation/shade events NEVER cause status/nav bar overlap.
           main_java = Path("android/app/src/main/java/com/ishita/companion/MainActivity.java")
           main_java.parent.mkdir(parents=True, exist_ok=True)
@@ -260,6 +398,8 @@ jobs:
               "    }\n\n"
               "    @Override\n"
               "    protected void onCreate(Bundle savedInstanceState) {\n"
+              "        // Register custom native Google Sign-In plugin before Bridge initializes\n"
+              "        registerPlugin(NativeGoogleAuthPlugin.class);\n"
               "        super.onCreate(savedInstanceState);\n"
               "        // Defense-in-depth: always block remote WebView DevTools inspection\n"
               "        WebView.setWebContentsDebuggingEnabled(false);\n"
@@ -293,7 +433,7 @@ jobs:
               "}\n"
           )
           main_java.write_text(java_src, encoding="utf-8")
-          print("Configured safe Android system bars with persistent WindowInsets padding.")
+          print("Configured NativeGoogleAuthPlugin + safe Android system bars with persistent WindowInsets padding.")
           EOF
 
       - name: Apply Rimi AI launcher icons (new logo, zero white border)
@@ -430,21 +570,32 @@ jobs:
                   1,
               )
 
+          # Add Google Play Services Auth dependency for native in-app Google Sign-In
+          if "com.google.android.gms:play-services-auth" not in content:
+              content = content.replace(
+                  "dependencies {",
+                  "dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.3.0'",
+                  1,
+              )
+
           proguard_path = Path("android/app/proguard-rules.pro")
           proguard_extra = (
-              "\n# Keep Capacitor core & native plugins intact under R8 obfuscation\n"
+              "\n# Keep Capacitor core, native plugins & Google Sign-In intact under R8 obfuscation\n"
               "-keep class com.getcapacitor.** { *; }\n"
               "-keep class com.capacitorjs.** { *; }\n"
               "-keep class com.ishita.companion.MainActivity { *; }\n"
+              "-keep class com.ishita.companion.NativeGoogleAuthPlugin { *; }\n"
+              "-keep class com.google.android.gms.auth.api.signin.** { *; }\n"
+              "-keep class com.google.android.gms.common.api.ApiException { *; }\n"
               "-keepattributes *Annotation*,Signature,JavascriptInterface\n"
               "-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }\n"
           )
           existing_pg = proguard_path.read_text(encoding="utf-8") if proguard_path.exists() else ""
-          if "com.ishita.companion.MainActivity" not in existing_pg:
+          if "NativeGoogleAuthPlugin" not in existing_pg:
               proguard_path.write_text(existing_pg + proguard_extra, encoding="utf-8")
 
           gradle_path.write_text(content, encoding="utf-8")
-          print(f"Configured build.gradle (versionName={v_name}, versionCode={v_code}, releaseSigning={has_ks}, r8=true).")
+          print(f"Configured build.gradle (versionName={v_name}, versionCode={v_code}, releaseSigning={has_ks}, r8=true, googleAuth=true).")
           EOF
 
       - name: Build Signed Release APK (if keystore secrets exist)
@@ -466,6 +617,16 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk ../ishita-debug.apk
+
+      - name: Print APK signing SHA-1 (for Firebase Android OAuth)
+        run: |
+          APK_FILE=$(ls ishita-release-signed.apk ishita-debug.apk 2>/dev/null | head -n 1 || true)
+          if [ -n "$APK_FILE" ]; then
+            echo "=== Firebase Android App Setup ==="
+            echo "Package name: com.ishita.companion"
+            keytool -printcert -jarfile "$APK_FILE" | grep -E "SHA1:|SHA256:" || true
+            echo "=================================="
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

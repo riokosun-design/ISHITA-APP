@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  GoogleAuthProvider,
   getRedirectResult,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithPopup,
   signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
+import firebaseConfig from '../firebase-applet-config.json';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Ban,
@@ -36,6 +39,7 @@ import {
   clearGuestPreviewMsgCount,
   clearPendingGoogleOnboard,
   formatFirebaseAuthError,
+  formatNativeGoogleAuthError,
   getGuestPreviewQuota,
   isGuestPreviewSession,
   isInCrossOriginIframe,
@@ -100,7 +104,10 @@ import {
 import { usePushNotifications } from './hooks/usePushAndPwa';
 import { apiUrl } from './lib/apiBase';
 import {
+  hasNativeGoogleAuthPlugin,
   isNativeAndroidApp,
+  nativeGoogleSignIn,
+  nativeGoogleSignOut,
   nativeHapticLight,
   nativeHapticSuccess,
   registerNativeBackButton,
@@ -279,6 +286,8 @@ function CompanionApp() {
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authErrorIsUnauthorizedDomain, setAuthErrorIsUnauthorizedDomain] = useState(false);
+  const [authErrorCopyText, setAuthErrorCopyText] = useState<string | null>(null);
+  const [authErrorCopyLabel, setAuthErrorCopyLabel] = useState<string | null>(null);
   const [guestSignInModalOpen, setGuestSignInModalOpen] = useState(false);
   const [guestPreviewMsgCount, setGuestPreviewMsgCount] = useState<number>(() =>
     readGuestPreviewMsgCount(),
@@ -797,23 +806,29 @@ function CompanionApp() {
       pendingOnboardRef.current = storedPendingPrefs;
     }
 
-    // Complete Google Sign-In redirect flow on mobile/WebView browsers if returning from Google
-    void getRedirectResult(auth)
-      .then((result) => {
-        if (result?.user) {
-          setAuthError(null);
-          setAuthErrorIsUnauthorizedDomain(false);
-          setGuestSignInModalOpen(false);
-          clearGuestPreviewMsgCount();
-          setGuestPreviewMsgCount(0);
-          guestPreviewMsgCountRef.current = 0;
-        }
-      })
-      .catch((err) => {
-        const mapped = formatFirebaseAuthError(err);
-        setAuthError(mapped.message);
-        setAuthErrorIsUnauthorizedDomain(mapped.isUnauthorizedDomain);
-      });
+    // Complete Google Sign-In redirect flow on normal mobile/desktop web browsers if returning from Google
+    if (!isNativeAndroidApp()) {
+      void getRedirectResult(auth)
+        .then((result) => {
+          if (result?.user) {
+            setAuthError(null);
+            setAuthErrorIsUnauthorizedDomain(false);
+            setAuthErrorCopyText(null);
+            setAuthErrorCopyLabel(null);
+            setGuestSignInModalOpen(false);
+            clearGuestPreviewMsgCount();
+            setGuestPreviewMsgCount(0);
+            guestPreviewMsgCountRef.current = 0;
+          }
+        })
+        .catch((err) => {
+          const mapped = formatFirebaseAuthError(err);
+          setAuthError(mapped.message);
+          setAuthErrorIsUnauthorizedDomain(mapped.isUnauthorizedDomain);
+          setAuthErrorCopyText(mapped.copyText ?? null);
+          setAuthErrorCopyLabel(mapped.copyLabel ?? null);
+        });
+    }
 
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
@@ -836,6 +851,8 @@ function CompanionApp() {
           setGuestSignInModalOpen(false);
           setAuthError(null);
           setAuthErrorIsUnauthorizedDomain(false);
+          setAuthErrorCopyText(null);
+          setAuthErrorCopyLabel(null);
           // Seamless rename migration + never restore stale 'typing' status on reload
           const isLegacyName =
             comp.personaName === 'Tara' ||
@@ -991,36 +1008,72 @@ function CompanionApp() {
     dob: string;
     language: LanguagePref;
   }) => {
-    setAuthLoading(true);
-    setAuthError(null);
-    setAuthErrorIsUnauthorizedDomain(false);
-    pendingOnboardRef.current = opts;
-    savePendingGoogleOnboard(opts);
-    try {
-      // Prefer popup (works seamlessly in desktop browsers & AI Studio iframe).
-      await signInWithPopup(auth, googleProvider);
-      setGuestSignInModalOpen(false);
+    const clearAuthErrorState = () => {
       setAuthError(null);
       setAuthErrorIsUnauthorizedDomain(false);
+      setAuthErrorCopyText(null);
+      setAuthErrorCopyLabel(null);
+    };
+    const applyMappedError = (mapped: ReturnType<typeof formatFirebaseAuthError>) => {
+      setAuthError(mapped.message);
+      setAuthErrorIsUnauthorizedDomain(mapped.isUnauthorizedDomain);
+      setAuthErrorCopyText(mapped.copyText ?? null);
+      setAuthErrorCopyLabel(mapped.copyLabel ?? null);
+      if (userProfileRef.current?.uid === 'guest_preview_user') {
+        setGuestSignInModalOpen(true);
+      }
+    };
+
+    setAuthLoading(true);
+    clearAuthErrorState();
+    pendingOnboardRef.current = opts;
+    savePendingGoogleOnboard(opts);
+    const nativeApk = isNativeAndroidApp();
+
+    try {
+      // 1) Inside the Android APK: ALWAYS use true in-app Google Sign-In (native account picker dialog).
+      //    Zero browser redirect, zero "localhost" unauthorized-domain error!
+      if (nativeApk && hasNativeGoogleAuthPlugin()) {
+        const nativeRes = await nativeGoogleSignIn(firebaseConfig.oAuthClientId);
+        const credential = GoogleAuthProvider.credential(nativeRes.idToken);
+        await signInWithCredential(auth, credential);
+        setGuestSignInModalOpen(false);
+        clearAuthErrorState();
+        return;
+      }
+
+      // 2) Web browsers / AI Studio preview iframe: use popup first
+      await signInWithPopup(auth, googleProvider);
+      setGuestSignInModalOpen(false);
+      clearAuthErrorState();
     } catch (err) {
-      const mapped = formatFirebaseAuthError(err);
-      if (mapped.shouldFallbackToRedirect && !isInCrossOriginIframe()) {
+      if (nativeApk && hasNativeGoogleAuthPlugin()) {
+        const errCode =
+          err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+            ? (err as { code: string }).code
+            : '';
+        if (errCode.startsWith('auth/')) {
+          applyMappedError(formatFirebaseAuthError(err, undefined, { isNativeApk: true }));
+        } else {
+          applyMappedError(formatNativeGoogleAuthError(err));
+        }
+        return;
+      }
+
+      const mapped = formatFirebaseAuthError(err, undefined, { isNativeApk: nativeApk });
+      // NEVER redirect out to external browser inside Android APK WebView
+      if (!nativeApk && mapped.shouldFallbackToRedirect && !isInCrossOriginIframe()) {
         try {
           setAuthError(mapped.message);
           await signInWithRedirect(auth, googleProvider);
           return;
         } catch (redirectErr) {
           const redirectMapped = formatFirebaseAuthError(redirectErr);
-          setAuthError(redirectMapped.message);
-          setAuthErrorIsUnauthorizedDomain(redirectMapped.isUnauthorizedDomain);
+          applyMappedError(redirectMapped);
           showNotice(redirectMapped.message);
         }
       } else {
-        setAuthError(mapped.message);
-        setAuthErrorIsUnauthorizedDomain(mapped.isUnauthorizedDomain);
-        if (userProfileRef.current?.uid === 'guest_preview_user') {
-          setGuestSignInModalOpen(true);
-        }
+        applyMappedError(mapped);
       }
     } finally {
       setAuthLoading(false);
@@ -1049,6 +1102,8 @@ function CompanionApp() {
     guestPreviewMsgCountRef.current = existingCount;
     setAuthError(null);
     setAuthErrorIsUnauthorizedDomain(false);
+    setAuthErrorCopyText(null);
+    setAuthErrorCopyLabel(null);
     setUserProfile(guestUser);
     setCompanion(guestComp);
     setMessages(seedMsgs);
@@ -1060,11 +1115,16 @@ function CompanionApp() {
     if (firebaseUser) {
       await signOut(auth);
     }
+    if (isNativeAndroidApp()) {
+      await nativeGoogleSignOut();
+    }
     localStorage.removeItem(GUEST_STORAGE_KEY);
     clearPendingGoogleOnboard();
     setGuestSignInModalOpen(false);
     setAuthError(null);
     setAuthErrorIsUnauthorizedDomain(false);
+    setAuthErrorCopyText(null);
+    setAuthErrorCopyLabel(null);
     setActivePage('chat');
     setUserProfile(null);
     setCompanion(null);
@@ -3448,6 +3508,8 @@ function CompanionApp() {
           onGuestContinue={handleGuestContinue}
           authError={authError}
           authErrorIsUnauthorizedDomain={authErrorIsUnauthorizedDomain}
+          authErrorCopyText={authErrorCopyText}
+          authErrorCopyLabel={authErrorCopyLabel}
           loading={authLoading}
         />
       ) : isBlockedAccount ? (
@@ -3968,6 +4030,8 @@ function CompanionApp() {
             avatarUrl={effectiveAvatarUrl}
             authError={authError}
             authErrorIsUnauthorizedDomain={authErrorIsUnauthorizedDomain}
+            authErrorCopyText={authErrorCopyText}
+            authErrorCopyLabel={authErrorCopyLabel}
             loading={authLoading}
             onClose={() => setGuestSignInModalOpen(false)}
             onGoogleSignIn={() =>

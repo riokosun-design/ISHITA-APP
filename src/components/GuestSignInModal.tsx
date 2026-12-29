@@ -12,6 +12,8 @@ interface GuestSignInModalProps {
   avatarUrl: string;
   authError: string | null;
   authErrorIsUnauthorizedDomain?: boolean;
+  authErrorCopyText?: string | null;
+  authErrorCopyLabel?: string | null;
   loading: boolean;
   onClose: () => void;
   onGoogleSignIn: () => Promise<void>;
@@ -26,6 +28,8 @@ export const GuestSignInModal: React.FC<GuestSignInModalProps> = ({
   avatarUrl,
   authError,
   authErrorIsUnauthorizedDomain = false,
+  authErrorCopyText = null,
+  authErrorCopyLabel = null,
   loading,
   onClose,
   onGoogleSignIn,
@@ -33,14 +37,18 @@ export const GuestSignInModal: React.FC<GuestSignInModalProps> = ({
   const [copiedHost, setCopiedHost] = useState(false);
   const currentHost =
     typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '';
+  const effectiveCopyText =
+    authErrorCopyText || (authErrorIsUnauthorizedDomain ? currentHost : '');
+  const effectiveCopyLabel =
+    authErrorCopyLabel || (effectiveCopyText ? `Copy ${effectiveCopyText}` : '');
   const safeUsed = Math.min(usedMessages, maxMessages);
   const reachedLimit = safeUsed >= maxMessages;
   const pct = Math.min(100, Math.round((safeUsed / Math.max(1, maxMessages)) * 100));
 
   const handleCopyHost = async () => {
-    if (!currentHost || !navigator?.clipboard?.writeText) return;
+    if (!effectiveCopyText || !navigator?.clipboard?.writeText) return;
     try {
-      await navigator.clipboard.writeText(currentHost);
+      await navigator.clipboard.writeText(effectiveCopyText);
       setCopiedHost(true);
       window.setTimeout(() => setCopiedHost(false), 1800);
     } catch {
@@ -150,14 +158,14 @@ export const GuestSignInModal: React.FC<GuestSignInModalProps> = ({
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
                     <span>{authError}</span>
                   </div>
-                  {authErrorIsUnauthorizedDomain && currentHost && (
+                  {effectiveCopyText && (
                     <button
                       type="button"
                       onClick={() => void handleCopyHost()}
                       className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-800 dark:text-rose-200 transition-colors cursor-pointer"
                     >
                       {copiedHost ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedHost ? 'Copied!' : `Copy ${currentHost}`}</span>
+                      <span>{copiedHost ? 'Copied!' : effectiveCopyLabel}</span>
                     </button>
                   )}
                 </div>

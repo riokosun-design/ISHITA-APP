@@ -18,13 +18,6 @@ export interface PendingGoogleOnboardPrefs {
   language: LanguagePref;
 }
 
-export interface MappedFirebaseAuthError {
-  code: string;
-  message: string;
-  isUnauthorizedDomain: boolean;
-  shouldFallbackToRedirect: boolean;
-}
-
 export function isGuestPreviewSession(params: {
   uid?: string | null;
   hasFirebaseUser: boolean;
@@ -157,9 +150,86 @@ export function isInCrossOriginIframe(): boolean {
   }
 }
 
+export interface MappedFirebaseAuthError {
+  code: string;
+  message: string;
+  isUnauthorizedDomain: boolean;
+  shouldFallbackToRedirect: boolean;
+  copyText?: string | null;
+  copyLabel?: string | null;
+}
+
+export function formatNativeGoogleAuthError(err: unknown): MappedFirebaseAuthError {
+  const raw =
+    err instanceof Error
+      ? err.message
+      : err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
+        ? (err as { message: string }).message
+        : String(err || '');
+  const trimmed = raw.trim();
+
+  if (trimmed === 'CANCELLED' || trimmed.includes('CANCELLED')) {
+    return {
+      code: 'native/cancelled',
+      message: 'Google Sign-In was cancelled. Tap Continue with Google to try again.',
+      isUnauthorizedDomain: false,
+      shouldFallbackToRedirect: false,
+    };
+  }
+
+  if (trimmed === 'NETWORK_ERROR' || trimmed.includes('NETWORK_ERROR')) {
+    return {
+      code: 'native/network-error',
+      message: 'Network error during Google Sign-In. Check your internet connection and retry.',
+      isUnauthorizedDomain: false,
+      shouldFallbackToRedirect: false,
+    };
+  }
+
+  if (trimmed === 'NATIVE_PLUGIN_MISSING') {
+    return {
+      code: 'native/plugin-missing',
+      message:
+        'This APK build does not include in-app Google Sign-In yet. Please push to GitHub, rebuild the latest APK, and install it.',
+      isUnauthorizedDomain: false,
+      shouldFallbackToRedirect: false,
+    };
+  }
+
+  if (
+    trimmed.startsWith('DEVELOPER_ERROR|') ||
+    trimmed.startsWith('MISSING_ID_TOKEN|') ||
+    trimmed.startsWith('SIGN_IN_FAILED|') ||
+    trimmed.startsWith('AUTH_ERROR_')
+  ) {
+    const parts = trimmed.split('|');
+    const code = parts[0] || 'DEVELOPER_ERROR';
+    const pkg = parts[1] || 'com.ishita.companion';
+    const sha1 = parts[2] || '';
+    return {
+      code: `native/${code.toLowerCase()}`,
+      message: sha1
+        ? `Add Android app "${pkg}" with this SHA-1 fingerprint in Firebase Console → Project settings → Your apps → Add Android app, then retry in-app sign-in.`
+        : `Android OAuth setup is incomplete (${code}). Add Android app "${pkg}" with your APK SHA-1 fingerprint in Firebase Console → Project settings.`,
+      isUnauthorizedDomain: false,
+      shouldFallbackToRedirect: false,
+      copyText: sha1 || pkg,
+      copyLabel: sha1 ? `Copy SHA-1 (${sha1.slice(0, 14)}...)` : `Copy ${pkg}`,
+    };
+  }
+
+  return {
+    code: 'native/unknown',
+    message: trimmed || 'In-app Google Sign-In failed. Please try again.',
+    isUnauthorizedDomain: false,
+    shouldFallbackToRedirect: false,
+  };
+}
+
 export function formatFirebaseAuthError(
   err: unknown,
   currentHost?: string,
+  options?: { isNativeApk?: boolean },
 ): MappedFirebaseAuthError {
   const rawCode =
     err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
@@ -170,30 +240,39 @@ export function formatFirebaseAuthError(
   const host =
     (currentHost && currentHost.trim()) ||
     (typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '');
+  const isNativeApk = Boolean(options?.isNativeApk);
 
   switch (rawCode) {
     case 'auth/unauthorized-domain':
       return {
         code: rawCode,
-        message: host
-          ? `Domain "${host}" is not authorized for Google Sign-In. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`
-          : 'This domain is not authorized for Google Sign-In. Add it in Firebase Console → Authentication → Settings → Authorized domains.',
+        message: isNativeApk
+          ? 'This older APK uses Web sign-in on "localhost". Install the newly built APK for native in-app Google Sign-In (zero browser redirect), or add "localhost" in Firebase Console → Authentication → Settings → Authorized domains.'
+          : host
+            ? `Domain "${host}" is not authorized for Google Sign-In. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`
+            : 'This domain is not authorized for Google Sign-In. Add it in Firebase Console → Authentication → Settings → Authorized domains.',
         isUnauthorizedDomain: true,
         shouldFallbackToRedirect: false,
+        copyText: host || null,
+        copyLabel: host ? `Copy ${host}` : null,
       };
     case 'auth/popup-blocked':
       return {
         code: rawCode,
-        message: 'Browser blocked the Google sign-in popup. Trying redirect sign-in instead...',
+        message: isNativeApk
+          ? 'Popup sign-in is blocked inside Android WebView. Install the latest APK build for native in-app Google Sign-In.'
+          : 'Browser blocked the Google sign-in popup. Trying redirect sign-in instead...',
         isUnauthorizedDomain: false,
-        shouldFallbackToRedirect: true,
+        shouldFallbackToRedirect: !isNativeApk,
       };
     case 'auth/operation-not-supported-in-this-environment':
       return {
         code: rawCode,
-        message: 'Popup sign-in is not supported in this browser. Trying redirect sign-in instead...',
+        message: isNativeApk
+          ? 'Web popup sign-in is not supported inside Android WebView. Install the latest APK build for native in-app Google Sign-In.'
+          : 'Popup sign-in is not supported in this browser. Trying redirect sign-in instead...',
         isUnauthorizedDomain: false,
-        shouldFallbackToRedirect: true,
+        shouldFallbackToRedirect: !isNativeApk,
       };
     case 'auth/popup-closed-by-user':
       return {
@@ -245,7 +324,7 @@ export function formatFirebaseAuthError(
         message:
           'Google Sign-In hit a temporary internal error. Check Authorized domains and try again in Chrome.',
         isUnauthorizedDomain: false,
-        shouldFallbackToRedirect: true,
+        shouldFallbackToRedirect: !isNativeApk,
       };
     default:
       return {
