@@ -134,6 +134,23 @@ jobs:
                   1,
               )
 
+          # Force adjustResize on MainActivity so soft keyboard (IME) lifts the chat composer like WhatsApp
+          import re
+          if 'android:windowSoftInputMode=' in text:
+              text = re.sub(
+                  r'android:windowSoftInputMode="[^"]*"',
+                  'android:windowSoftInputMode="adjustResize"',
+                  text,
+                  count=1,
+              )
+          else:
+              text = re.sub(
+                  r'(<activity\b[^>]*?)(/?>)',
+                  r'\1\n            android:windowSoftInputMode="adjustResize"\2',
+                  text,
+                  count=1,
+              )
+
           # Hardening: block adb backup extraction, disable cleartext HTTP, attach strict network_security_config
           import re
           if 'android:allowBackup=' in text:
@@ -192,7 +209,6 @@ jobs:
               '        <item name="android:windowLightStatusBar">false</item>\n'
               '        <item name="android:windowLightNavigationBar">false</item>\n'
               '        <item name="android:windowDrawsSystemBarBackgrounds">true</item>\n'
-              '        <item name="android:fitsSystemWindows">true</item>\n'
               '        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n'
               '    </style>\n'
               '    <style name="AppTheme.NoActionBar" parent="AppTheme">\n'
@@ -516,25 +532,28 @@ jobs:
               "            }\n"
               "        }, 450);\n"
               "    }\n\n"
-              "    private void applySystemBarSafety() {\n"
+              "    private void applySystemBarSafety(boolean resetIconAppearance) {\n"
               "        Window window = getWindow();\n"
               "        if (window == null) return;\n"
               "        int darkBar = Color.parseColor(\"#141416\");\n"
-              "        WindowCompat.setDecorFitsSystemWindows(window, true);\n"
-              "        window.setStatusBarColor(darkBar);\n"
-              "        window.setNavigationBarColor(darkBar);\n"
-              "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {\n"
-              "            window.setNavigationBarContrastEnforced(false);\n"
-              "            window.setStatusBarContrastEnforced(false);\n"
-              "        }\n"
-              "        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());\n"
-              "        if (controller != null) {\n"
-              "            controller.setAppearanceLightStatusBars(false);\n"
-              "            controller.setAppearanceLightNavigationBars(false);\n"
+              "        // Critical for Android 15 (targetSdk 35) & soft keyboard (IME) insets:\n"
+              "        // Keep decorFitsSystemWindows(false) so WindowInsetsCompat.Type.ime() is ALWAYS delivered.\n"
+              "        WindowCompat.setDecorFitsSystemWindows(window, false);\n"
+              "        if (resetIconAppearance) {\n"
+              "            window.setStatusBarColor(darkBar);\n"
+              "            window.setNavigationBarColor(darkBar);\n"
+              "            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {\n"
+              "                window.setNavigationBarContrastEnforced(false);\n"
+              "                window.setStatusBarContrastEnforced(false);\n"
+              "            }\n"
+              "            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());\n"
+              "            if (controller != null) {\n"
+              "                controller.setAppearanceLightStatusBars(false);\n"
+              "                controller.setAppearanceLightNavigationBars(false);\n"
+              "            }\n"
               "        }\n"
               "        View contentView = findViewById(android.R.id.content);\n"
               "        if (contentView != null) {\n"
-              "            contentView.setBackgroundColor(darkBar);\n"
               "            ViewCompat.requestApplyInsets(contentView);\n"
               "        }\n"
               "    }\n\n"
@@ -552,27 +571,27 @@ jobs:
               "            contentView.setBackgroundColor(Color.parseColor(\"#141416\"));\n"
               "            ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {\n"
               "                Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());\n"
-              "                // Apply native padding strictly for status bar, display cutout & nav bar\n"
-              "                // (Keyboard resize is handled cleanly by Capacitor Keyboard plugin.)\n"
-              "                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);\n"
-              "                return new WindowInsetsCompat.Builder(windowInsets)\n"
-              "                        .setInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(), Insets.NONE)\n"
-              "                        .build();\n"
+              "                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());\n"
+              "                // WhatsApp-grade keyboard resize: shrink WebView strictly above IME when keyboard is open,\n"
+              "                // or above navigation bar when keyboard is closed. Returning CONSUMED prevents double padding.\n"
+              "                int bottomInset = Math.max(bars.bottom, ime.bottom);\n"
+              "                v.setPadding(bars.left, bars.top, bars.right, bottomInset);\n"
+              "                return WindowInsetsCompat.CONSUMED;\n"
               "            });\n"
               "        }\n"
-              "        applySystemBarSafety();\n"
+              "        applySystemBarSafety(true);\n"
               "        maybeAutoPromptNotifications();\n"
               "    }\n\n"
               "    @Override\n"
               "    public void onResume() {\n"
               "        super.onResume();\n"
-              "        applySystemBarSafety();\n"
+              "        applySystemBarSafety(false);\n"
               "    }\n\n"
               "    @Override\n"
               "    public void onWindowFocusChanged(boolean hasFocus) {\n"
               "        super.onWindowFocusChanged(hasFocus);\n"
               "        if (hasFocus) {\n"
-              "            applySystemBarSafety();\n"
+              "            applySystemBarSafety(false);\n"
               "        }\n"
               "    }\n"
               "}\n"

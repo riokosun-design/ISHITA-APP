@@ -417,8 +417,9 @@ export async function syncNativeStatusBar(isDark: boolean): Promise<void> {
   const statusBar = getCapacitorGlobal()?.Plugins?.StatusBar;
   if (!statusBar) return;
   try {
-    // Keep overlaysWebView disabled so Android status/nav bars never overlap the WebView
-    await statusBar.setOverlaysWebView?.({ overlay: false });
+    // Do NOT call setOverlaysWebView({ overlay: false }) here: in Capacitor 7 it resets
+    // decorFitsSystemWindows(true) and breaks Android 15 IME (soft-keyboard) WindowInsets.
+    // MainActivity.java manages edge-to-edge system bar + IME insets directly.
     // In Capacitor StatusBar: 'DARK' = white icons (for dark backgrounds), 'LIGHT' = dark icons (for light backgrounds)
     await statusBar.setStyle?.({ style: isDark ? 'DARK' : 'LIGHT' });
     await statusBar.setBackgroundColor?.({ color: isDark ? '#141416' : '#ffffff' });

@@ -23,8 +23,8 @@
       "style": "DARK"
     },
     "Keyboard": {
-      "resize": "body",
-      "resizeOnFullScreen": true
+      "resize": "none",
+      "resizeOnFullScreen": false
     }
   }
 }

@@ -10,6 +10,7 @@ import {
   type User,
 } from 'firebase/auth';
 import firebaseConfig from '../firebase-applet-config.json';
+import { installViewportHeightSync } from './lib/viewportHeight';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Ban,
@@ -684,6 +685,11 @@ function CompanionApp() {
       // ignore storage quota errors
     }
   }, [userProfile?.themePref]);
+
+  // Keep root layout locked strictly above soft keyboard on mobile web & OEM Android ROMs
+  useEffect(() => {
+    return installViewportHeightSync();
+  }, []);
 
   // Native Android hardware/gesture Back Button: closes open modals/drawer/pages cleanly before minimizing app
   const backStateRef = useRef({
@@ -3500,7 +3506,7 @@ function CompanionApp() {
   const isBlockedAccount = Boolean(userProfile?.accountStatus === 'blocked' && !isSuperAdmin);
 
   return (
-    <div className="relative h-[100dvh] w-full overflow-hidden bg-white dark:bg-[#212121] text-zinc-900 dark:text-zinc-100">
+    <div className="relative h-[var(--app-height,100%)] w-full overflow-hidden bg-white dark:bg-[#212121] text-zinc-900 dark:text-zinc-100">
       {!authReady ? null : !userProfile || !companion ? (
         <AuthOnboarding
           avatarUrl={effectiveAvatarUrl}

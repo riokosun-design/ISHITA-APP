@@ -19,6 +19,11 @@ test('rules start with default-deny safety net and rules_version 2', () => {
 
 test('every blueprint collection has a corresponding match block', () => {
   for (const pathKey of Object.keys(blueprint.firestore)) {
+    if (pathKey === '/appConfig/{configId}') {
+      assert.match(rules, /match\s+\/appConfig\/companion\s*\{/);
+      assert.match(rules, /match\s+\/appConfig\/adminRegistry\s*\{/);
+      continue;
+    }
     const escaped = pathKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     assert.match(rules, new RegExp(`match\\s+${escaped}\\s*\\{`), `Missing match for ${pathKey}`);
   }
@@ -27,7 +32,7 @@ test('every blueprint collection has a corresponding match block', () => {
 test('Dirty Dozen #1-#5: requires email_verified, strict uid ownership, and hasOnly anti-shadow-field gates', () => {
   assert.match(rules, /request\.auth\.token\.email_verified == true/);
   assert.match(rules, /data\.keys\(\)\.hasOnly\(/);
-  assert.match(rules, /allow list: if false;/); // users & companions block blanket reads
+  assert.match(rules, /allow list: if isSuperAdmin\(\);/); // users & companions block blanket non-admin reads
 });
 
 test('Dirty Dozen #6-#9: enforces isValidId, strict string size limits, immutable createdAt, and request.time', () => {
@@ -40,6 +45,6 @@ test('Dirty Dozen #6-#9: enforces isValidId, strict string size limits, immutabl
 
 test('Dirty Dozen #10-#12: locks terminal transactions, enforces query-side uid checks, and parentUserExists master gate', () => {
   assert.match(rules, /match \/transactions\/\{txId\}[\s\S]*allow update: if false;[\s\S]*allow delete: if false;/);
-  assert.match(rules, /allow list: if isVerifiedUser\(\) && resource\.data\.uid == request\.auth\.uid;/);
+  assert.match(rules, /allow list: if isSuperAdmin\(\) \|\| \(isVerifiedUser\(\) && resource\.data\.uid == request\.auth\.uid\);/);
   assert.match(rules, /parentUserExists\(uid\)/);
 });

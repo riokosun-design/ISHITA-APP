@@ -82,6 +82,7 @@ test('PayZapi URL sanitizers block unsafe schemes while allowing valid UPI QR an
   assert.equal(sanitizePayZapiCheckoutUrl('/pay/ord_123'), 'https://payzapi.in/pay/ord_123');
   assert.equal(sanitizePayZapiCheckoutUrl('https://evil.example/pay/ord_123'), null);
   assert.equal(sanitizePayZapiQrDataUrl('data:image/png;base64,iVBORw0KGgo='), 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(sanitizePayZapiQrDataUrl('data:image/svg+xml;base64,PHN2Zz4='), null);
   assert.equal(sanitizePayZapiQrDataUrl('javascript:alert(1)'), null);
   assert.equal(normalizePayZapiStatus('PAID'), 'completed');
   assert.equal(normalizePayZapiStatus('pending'), 'pending');

@@ -160,9 +160,10 @@ export async function verifyPlayPurchaseOnServer(params: {
     params.purchaseToken ||
     `gp_${params.productType}_${params.sku}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   try {
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(apiUrl('/api/billing/verify-play'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({
         userId: params.userId,
         productType: params.productType,
@@ -205,9 +206,10 @@ export async function issueRewardedAdSession(params: {
   rewardType: 'chat_msg_ad' | 'live_call_ad';
 } | null> {
   try {
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(apiUrl('/api/ads/session'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(params),
     });
     if (!res.ok) return null;
@@ -247,9 +249,10 @@ export async function submitAdMobSsvReward(params: {
   snapshot?: MonetizationStateSnapshot;
 }> {
   try {
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(apiUrl('/api/ads/admob-ssv'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(params),
     });
     const data = (await res.json()) as {
@@ -288,9 +291,10 @@ export async function claimReferralOnServer(params: {
   snapshot?: MonetizationStateSnapshot;
 }> {
   try {
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(apiUrl('/api/monetization/referral'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({
         userId: params.referredUserId,
         referredUserId: params.referredUserId,
@@ -399,9 +403,10 @@ export async function createPayZapiUpiOrder(params: {
   order?: PayZapiCheckoutOrder;
 }> {
   try {
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(apiUrl('/api/payments/payzapi/create-order'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(params),
     });
     const data = (await res.json()) as {
@@ -433,9 +438,11 @@ export async function pollPayZapiOrderStatus(params: {
   snapshot?: MonetizationStateSnapshot;
 }> {
   try {
+    const authHeaders = await getAuthHeaders();
     const qs = new URLSearchParams({ userId: params.userId });
     const res = await fetch(
       apiUrl(`/api/payments/payzapi/status/${encodeURIComponent(params.orderId)}?${qs.toString()}`),
+      { headers: authHeaders },
     );
     const data = (await res.json()) as {
       ok?: boolean;

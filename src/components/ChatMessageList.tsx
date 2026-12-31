@@ -263,6 +263,47 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = React.memo(
       }
     }, [messages, isTyping]);
 
+    // Keep latest message visible directly above the composer when the soft keyboard opens
+    useEffect(() => {
+      if (typeof window === 'undefined') return;
+      const timeouts: number[] = [];
+      const prefersReducedMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const behavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
+
+      const scrollIfNearBottom = (force = false) => {
+        const el = containerRef.current;
+        if (!el) return;
+        const distanceFromBottom = el.scrollHeight - el.clientHeight - el.scrollTop;
+        if (force || distanceFromBottom < 360) {
+          bottomRef.current?.scrollIntoView({ behavior, block: 'end' });
+          setUnreadBelow(0);
+        }
+      };
+
+      const handleComposerFocus = () => {
+        timeouts.push(window.setTimeout(() => scrollIfNearBottom(false), 120));
+        timeouts.push(window.setTimeout(() => scrollIfNearBottom(false), 320));
+      };
+
+      const handleViewportResize = () => {
+        scrollIfNearBottom(false);
+      };
+
+      const vv = window.visualViewport;
+      window.addEventListener('rimi:composer-focus', handleComposerFocus);
+      window.addEventListener('resize', handleViewportResize, { passive: true });
+      vv?.addEventListener('resize', handleViewportResize, { passive: true });
+
+      return () => {
+        timeouts.forEach((id) => window.clearTimeout(id));
+        window.removeEventListener('rimi:composer-focus', handleComposerFocus);
+        window.removeEventListener('resize', handleViewportResize);
+        vv?.removeEventListener('resize', handleViewportResize);
+      };
+    }, []);
+
     const scrollToBottom = () => {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
       setUnreadBelow(0);

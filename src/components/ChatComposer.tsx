@@ -231,8 +231,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             <input
               ref={inputRef}
               type="text"
+              enterKeyHint="send"
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onFocus={() => {
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('rimi:composer-focus'));
+                }
+              }}
               maxLength={480}
               placeholder={`Message ${personaName}...`}
               aria-label={`Message ${personaName}`}

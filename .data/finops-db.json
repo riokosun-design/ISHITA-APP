@@ -1,5 +1,5 @@
 {
-  "nextUserSerialNo": 22,
+  "nextUserSerialNo": 23,
   "remoteConfig": {
     "version": 2,
     "foundingUserMaxSerial": 100,
@@ -410,7 +410,7 @@
       "userId": "guest_preview_user",
       "userSerialNo": 4,
       "isFoundingUser": true,
-      "displayName": "Sanu",
+      "displayName": "Aarav",
       "regionCode": "IN",
       "languagePref": "hinglish",
       "planSku": "free",
@@ -423,7 +423,7 @@
       "isAgeVerified18Plus": true,
       "aiDisclosureAccepted": true,
       "createdAt": 1797089354381,
-      "updatedAt": 1797743450085
+      "updatedAt": 1798694346669
     },
     "WUeqcWFxkIVPBUlojrFeWmaIaWq1": {
       "userId": "WUeqcWFxkIVPBUlojrFeWmaIaWq1",
@@ -747,6 +747,25 @@
       "aiDisclosureAccepted": true,
       "createdAt": 1797444037819,
       "updatedAt": 1797444037819
+    },
+    "attacker_1": {
+      "userId": "attacker_1",
+      "userSerialNo": 22,
+      "isFoundingUser": true,
+      "displayName": "Friend",
+      "regionCode": "IN",
+      "languagePref": "hinglish",
+      "planSku": "free",
+      "planExpiresAt": null,
+      "voicePackSeconds": 0,
+      "welcomeRoseAvailable": true,
+      "welcomeRoseClaimedAt": null,
+      "referralCode": "ISH0228D8A",
+      "referredByUserId": null,
+      "isAgeVerified18Plus": true,
+      "aiDisclosureAccepted": true,
+      "createdAt": 1798694304643,
+      "updatedAt": 1798694304643
     }
   },
   "dailyUsage": {

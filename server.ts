@@ -654,6 +654,48 @@ async function startServer() {
     return { isSuperAdmin: result.isSuperAdmin, verifiedUid: result.uid };
   };
 
+  // Binds authenticated requests strictly to the verified Firebase UID (prevents cross-user spoofing)
+  // while keeping unauthenticated Instant Preview guest sessions working smoothly.
+  const bindCallerIdentity = async (
+    authHeaderOrToken: string | undefined,
+    requestedUserId: string,
+    fallbackUserId = 'anon',
+  ): Promise<{ ok: boolean; effectiveUserId: string; isSuperAdmin: boolean; error?: string }> => {
+    const { isSuperAdmin, verifiedUid } = await resolveVerifiedSuperAdmin(authHeaderOrToken);
+    if (isSuperAdmin) {
+      return {
+        ok: true,
+        effectiveUserId: requestedUserId || verifiedUid || fallbackUserId,
+        isSuperAdmin: true,
+      };
+    }
+    if (verifiedUid) {
+      if (
+        requestedUserId &&
+        requestedUserId !== 'anon' &&
+        requestedUserId !== 'guest_preview_user' &&
+        requestedUserId !== verifiedUid
+      ) {
+        return {
+          ok: false,
+          effectiveUserId: verifiedUid,
+          isSuperAdmin: false,
+          error: 'User identity mismatch.',
+        };
+      }
+      return {
+        ok: true,
+        effectiveUserId: verifiedUid,
+        isSuperAdmin: false,
+      };
+    }
+    return {
+      ok: true,
+      effectiveUserId: requestedUserId || fallbackUserId,
+      isSuperAdmin: false,
+    };
+  };
+
   // Baseline HTTP security headers (iframe-compatible for preview environments)
   app.use((req, res, next) => {
     applySecurityHeaders(req, res, IS_PROD);
@@ -771,25 +813,33 @@ async function startServer() {
   // 0a-photos. Admin-Managed Paid Photo Library Endpoints
   app.get('/api/photos/catalog', async (req, res) => {
     await paidPhotoStore.syncFromFirestoreIfStale();
-    const userId = sanitizeString(req.query?.userId, 128) || 'anon';
-    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
+    const rawUserId = sanitizeString(req.query?.userId, 128) || 'anon';
+    const caller = await bindCallerIdentity(req.headers.authorization, rawUserId);
+    if (!caller.ok) {
+      res.status(403).json({ ok: false, error: caller.error });
+      return;
+    }
     res.json({
       ok: true,
-      photos: paidPhotoStore.listCatalogForUser(userId, isSuperAdmin),
+      photos: paidPhotoStore.listCatalogForUser(caller.effectiveUserId, caller.isSuperAdmin),
     });
   });
 
   app.get('/api/photos/:photoId/url', async (req, res) => {
     await paidPhotoStore.syncFromFirestoreIfStale();
     const photoId = sanitizeString(req.params?.photoId, 64);
-    const userId = sanitizeString(req.query?.userId, 128) || 'anon';
-    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
+    const rawUserId = sanitizeString(req.query?.userId, 128) || 'anon';
+    const caller = await bindCallerIdentity(req.headers.authorization, rawUserId);
+    if (!caller.ok) {
+      res.status(403).json({ ok: false, error: caller.error });
+      return;
+    }
     const photo = paidPhotoStore.getPhotoById(photoId);
     if (!photo) {
       res.status(404).json({ ok: false, error: 'Photo not found.' });
       return;
     }
-    if (!isSuperAdmin && !paidPhotoStore.isUnlocked(userId, photo.id)) {
+    if (!caller.isSuperAdmin && !paidPhotoStore.isUnlocked(caller.effectiveUserId, photo.id)) {
       res.status(403).json({ ok: false, error: 'Please unlock this photo first.' });
       return;
     }
@@ -829,7 +879,13 @@ async function startServer() {
   });
 
   app.post('/api/payments/payzapi/create-order', async (req, res) => {
-    const userId = sanitizeString(req.body?.userId, 128);
+    const rawUserId = sanitizeString(req.body?.userId, 128);
+    const caller = await bindCallerIdentity(req.headers.authorization, rawUserId, '');
+    if (!caller.ok) {
+      res.status(403).json({ ok: false, error: caller.error });
+      return;
+    }
+    const userId = caller.effectiveUserId;
     const productType = req.body?.productType as PayZapiProductType;
     const sku = sanitizeString(req.body?.sku, 64);
     const regionCode = sanitizeRegion(req.body?.region || req.body?.regionCode || 'IN');
@@ -884,7 +940,13 @@ async function startServer() {
 
   app.get('/api/payments/payzapi/status/:orderId', async (req, res) => {
     const orderId = sanitizeString(req.params?.orderId, 128);
-    const userId = sanitizeString(req.query?.userId, 128);
+    const rawUserId = sanitizeString(req.query?.userId, 128);
+    const caller = await bindCallerIdentity(req.headers.authorization, rawUserId, '');
+    if (!caller.ok) {
+      res.status(403).json({ ok: false, error: caller.error });
+      return;
+    }
+    const userId = caller.effectiveUserId;
     if (!orderId || !userId) {
       res.status(400).json({ ok: false, error: 'orderId and userId are required.' });
       return;
@@ -981,8 +1043,14 @@ async function startServer() {
 
   // 0b. Authoritative Server-Side Monetization & Quota Snapshot (supports Split-Session 35+25 localHour)
   app.get('/api/monetization/state', async (req, res) => {
-    const userId = sanitizeString(req.query?.userId, 128) || 'anon';
-    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
+    const rawUserId = sanitizeString(req.query?.userId, 128) || 'anon';
+    const caller = await bindCallerIdentity(req.headers.authorization, rawUserId);
+    if (!caller.ok) {
+      res.status(403).json({ ok: false, error: caller.error });
+      return;
+    }
+    const userId = caller.effectiveUserId;
+    const isSuperAdmin = caller.isSuperAdmin;
     const regionCode = req.query?.region ? sanitizeRegion(req.query.region) : undefined;
     const displayName = sanitizeString(req.query?.displayName, 60) || undefined;
     const languagePref = ALLOWED_LANGUAGES.has(req.query?.language as LanguagePref)
@@ -1007,8 +1075,14 @@ async function startServer() {
 
   // 0b-night. Scale Mode Split-Session Night Bonus Check-In (+25 messages unlocked at/after 8:00 PM local)
   app.post('/api/monetization/night-checkin', async (req, res) => {
-    const userId = sanitizeString(req.body?.userId, 128) || 'anon';
-    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
+    const rawUserId = sanitizeString(req.body?.userId, 128) || 'anon';
+    const caller = await bindCallerIdentity(req.headers.authorization, rawUserId);
+    if (!caller.ok) {
+      res.status(403).json({ ok: false, error: caller.error });
+      return;
+    }
+    const userId = caller.effectiveUserId;
+    const isSuperAdmin = caller.isSuperAdmin;
     const parsedHour = req.body?.localHour !== undefined ? Number(req.body.localHour) : new Date().getHours();
     const localHour =
       Number.isFinite(parsedHour) && parsedHour >= 0 && parsedHour <= 23
@@ -1039,10 +1113,16 @@ async function startServer() {
 
   // 0b-offline-issue. Issue ECDSA (ES256) Signed Offline License JWT (Requires active offline plan or verified Super Admin)
   app.post('/api/offline/license/issue', async (req, res) => {
-    const userId = sanitizeString(req.body?.userId, 128);
+    const rawUserId = sanitizeString(req.body?.userId, 128);
     const deviceAndroidId = sanitizeString(req.body?.deviceAndroidId, 128) || 'android_device_primary';
     const modelId = sanitizeString(req.body?.modelId, 80) || null;
-    const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
+    const caller = await bindCallerIdentity(req.headers.authorization, rawUserId, '');
+    if (!caller.ok) {
+      res.status(403).json({ ok: false, error: caller.error });
+      return;
+    }
+    const userId = caller.effectiveUserId;
+    const isSuperAdmin = caller.isSuperAdmin;
 
     if (!userId) {
       res.status(400).json({ ok: false, error: 'userId is required.' });
@@ -1153,8 +1233,14 @@ async function startServer() {
   });
 
   // 0c. Google Play Billing Server-Side Receipt Verification & Grant Endpoint (Subscriptions, Voice Packs, 7 Virtual Gifts)
-  app.post('/api/billing/verify-play', (req, res) => {
-    const userId = sanitizeString(req.body?.userId, 128);
+  app.post('/api/billing/verify-play', async (req, res) => {
+    const rawUserId = sanitizeString(req.body?.userId, 128);
+    const caller = await bindCallerIdentity(req.headers.authorization, rawUserId, '');
+    if (!caller.ok) {
+      res.status(403).json({ ok: false, error: caller.error });
+      return;
+    }
+    const userId = caller.effectiveUserId;
     const productType = req.body?.productType;
     const sku = sanitizeString(req.body?.sku, 64);
     const purchaseToken = sanitizeString(req.body?.purchaseToken, 256);
@@ -1170,6 +1256,16 @@ async function startServer() {
       !['subscription', 'voice_pack', 'gift'].includes(productType)
     ) {
       res.status(400).json({ ok: false, error: 'Missing or invalid Play Billing payload.' });
+      return;
+    }
+
+    // Paid subscriptions & voice packs must be settled via verified PayZapi webhook/status poll
+    // (or a verified Super Admin test session) until Google Play Developer API RTDN is wired.
+    if ((productType === 'subscription' || productType === 'voice_pack') && !caller.isSuperAdmin) {
+      res.status(403).json({
+        ok: false,
+        error: 'Please complete subscription and voice pack payments via verified UPI checkout.',
+      });
       return;
     }
 
@@ -1191,8 +1287,14 @@ async function startServer() {
   });
 
   // 0d. Issue Signed AdMob Rewarded Ad Session (Server-Signed Token for Web/Preview + SSV anti-tamper)
-  app.post('/api/ads/session', (req, res) => {
-    const userId = sanitizeString(req.body?.userId, 128);
+  app.post('/api/ads/session', async (req, res) => {
+    const rawUserId = sanitizeString(req.body?.userId, 128);
+    const caller = await bindCallerIdentity(req.headers.authorization, rawUserId, '');
+    if (!caller.ok) {
+      res.status(403).json({ ok: false, error: caller.error });
+      return;
+    }
+    const userId = caller.effectiveUserId;
     const rewardType = req.body?.rewardType === 'live_call_ad' ? 'live_call_ad' : 'chat_msg_ad';
     if (!userId) {
       res.status(400).json({ ok: false, error: 'userId is required.' });
@@ -1235,8 +1337,14 @@ async function startServer() {
   app.post('/api/ads/admob-ssv', handleAdMobSsv);
 
   // 0f. Referral Hook Endpoint (Invite 1 friend -> 3 Days Free Founding Crush)
-  app.post('/api/monetization/referral', (req, res) => {
-    const referredUserId = sanitizeString(req.body?.userId || req.body?.referredUserId, 128);
+  app.post('/api/monetization/referral', async (req, res) => {
+    const rawUserId = sanitizeString(req.body?.userId || req.body?.referredUserId, 128);
+    const caller = await bindCallerIdentity(req.headers.authorization, rawUserId, '');
+    if (!caller.ok) {
+      res.status(403).json({ ok: false, error: caller.error });
+      return;
+    }
+    const referredUserId = caller.effectiveUserId;
     const referralCode = sanitizeString(req.body?.referralCode, 24);
     if (!referredUserId || !referralCode) {
       res.status(400).json({ ok: false, error: 'userId and referralCode are required.' });
@@ -1256,8 +1364,14 @@ async function startServer() {
   // 0g. VIP-Only Deep Memory Summary & Special Love Letter (OpenRouter NVIDIA Nemotron 3 Ultra — strict 60 RPD cap)
   app.post('/api/vip-diary', async (req, res) => {
     try {
-      const userId = sanitizeString(req.body?.userId, 128) || 'anon';
-      const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
+      const rawUserId = sanitizeString(req.body?.userId, 128) || 'anon';
+      const caller = await bindCallerIdentity(req.headers.authorization, rawUserId);
+      if (!caller.ok) {
+        res.status(403).json({ ok: false, error: caller.error });
+        return;
+      }
+      const userId = caller.effectiveUserId;
+      const isSuperAdmin = caller.isSuperAdmin;
       const snap = finopsStore.getMonetizationSnapshot({ userId, isSuperAdmin });
       if (!isSuperAdmin && !snap.policy.canUseNemotronDiary) {
         res.status(403).json({
@@ -1356,8 +1470,14 @@ async function startServer() {
         }
       }
 
-      const userId = sanitizeString(req.body?.userId, 128) || 'anon';
-      const { isSuperAdmin } = await resolveVerifiedSuperAdmin(req.headers.authorization);
+      const rawUserId = sanitizeString(req.body?.userId, 128) || 'anon';
+      const caller = await bindCallerIdentity(req.headers.authorization, rawUserId);
+      if (!caller.ok) {
+        res.status(403).json({ error: caller.error || 'User identity mismatch.' });
+        return;
+      }
+      const userId = caller.effectiveUserId;
+      const isSuperAdmin = caller.isSuperAdmin;
       const language: LanguagePref = ALLOWED_LANGUAGES.has(req.body?.language)
         ? req.body.language
         : 'hinglish';
@@ -2464,10 +2584,21 @@ async function startServer() {
           typeof msg.idToken === 'string' && msg.idToken.trim()
             ? msg.idToken.trim()
             : req?.headers?.authorization;
-        const { isSuperAdmin } = await resolveVerifiedSuperAdmin(rawToken);
         const personaName = sanitizeString(msg.personaName, 40) || 'Rimi';
         const userName = sanitizeString(msg.userName, 60) || 'Friend';
-        const userId = sanitizeString(msg.userId, 128) || userName || 'anon';
+        const rawUserId = sanitizeString(msg.userId, 128) || userName || 'anon';
+        const caller = await bindCallerIdentity(rawToken, rawUserId);
+        if (!caller.ok) {
+          safeSend({
+            type: 'error',
+            code: 'AUTH_MISMATCH',
+            message: 'Session identity mismatch. Please sign in again.',
+          });
+          ws.close();
+          return;
+        }
+        const isSuperAdmin = caller.isSuperAdmin;
+        const userId = caller.effectiveUserId;
         activeUserId = userId;
 
         // Authoritative server-side Gemini 4 Live call authorization (enforces 450/day global free cap & 31s limit)
